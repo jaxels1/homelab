@@ -1,4 +1,4 @@
-import { BEAMS, isHex, normalizeAppearance, type Appearance } from "@/lib/theme";
+import { BEAMS, MODES, isHex, normalizeAppearance, type Appearance } from "@/lib/theme";
 import type { WidgetItem } from "@/lib/types";
 import { loadConfig, saveConfig } from "@/server/config";
 import { badRequest } from "@/server/errors";
@@ -19,6 +19,7 @@ export const PUT = route(async (req) => {
   if (b.appearance !== undefined) {
     if (b.appearance.accent !== undefined && !isHex(b.appearance.accent)) throw badRequest("Pick a color as #rrggbb.");
     if (b.appearance.beam !== undefined && !BEAMS.some((x) => x.id === b.appearance?.beam)) throw badRequest("Unknown background light.");
+    if (b.appearance.mode !== undefined && !MODES.some((x) => x.id === b.appearance?.mode)) throw badRequest("Unknown theme.");
   }
   if (b.layout) {
     if (!Array.isArray(b.layout) || b.layout.length > 60) throw badRequest("That layout has too many widgets.");

@@ -41,7 +41,8 @@ const file = () => path.join(dataDir(), "config.json");
 
 /** Connection details from PVE_* environment variables. When set, they win and the UI can't change them. */
 function envConn(): ProxmoxConn | null {
-  if (demoPinned()) return null;
+  // STEROIDS_IGNORE_PVE_ENV=1 lets a second copy run beside one that uses .env.local, for trying the setup flow.
+  if (demoPinned() || process.env.STEROIDS_IGNORE_PVE_ENV === "1") return null;
   const host = process.env.PVE_HOST;
   const tokenId = process.env.PVE_TOKEN_ID;
   const secret = process.env.PVE_TOKEN_SECRET;

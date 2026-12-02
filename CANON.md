@@ -33,7 +33,7 @@ Ratio by screen area: about 85% ground and card neutrals, 12% ink and mute text,
 
 Status is carried by shape first: a filled dot means running, a ring means stopped, and a half dot means starting. Color is never the only signal.
 
-### Light theme (planned, not built)
+### Light theme (built, Settings > Appearance)
 `ground #ECEDEE`, `surface #F7F7F8`, `line #DCDDDF`, `ink #1D1E20`, `steel #64676C`, `accent #D46600`, `accent-text #A35000`, `alert #C8372D`. Use brushed aluminium in place of graphite flake.
 
 ## Typography
@@ -72,3 +72,4 @@ Status is carried by shape first: a filled dot means running, a ring means stopp
 - 2026-12-01: Set a minimalist 70/20/10 palette with a Proxmox-orange accent, after the warm gouache palette was rejected as too colorful.
 - 2026-12-02: Switched to the approved dark metal direction from the prototype: flake metal cards, grained beam, orange micro-grid insight card and the Quiet/Performance switch. Added `#0B0B0C`, `#8B8E94`, `#F59A45` and `#E2551B`. Light theme kept as a planned palette. The product name is now a placeholder ("Homelab").
 - 2026-12-02: The user asked for themes. The accent is now user-selectable, with seven presets and a custom color, and the background light can be Steel, Tinted or Off. Ember orange stays the default.
+- 2026-12-02: Light mode built (and Match this device). It uses aluminium metal and a pale beam. The insight card, code and logs stay dark. The accent is darkened per color for 3:1 on light cards.

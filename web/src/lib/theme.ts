@@ -1,12 +1,14 @@
 /** Appearance: one accent color drives every warm surface (buttons, focus, charts, the insight card, Performance glow). */
 
 export type Beam = "neutral" | "accent" | "off";
+export type ThemeMode = "dark" | "light" | "system";
 
 export interface Appearance {
   /** `#rrggbb` */
   accent: string;
   /** The diagonal light behind the page: plain steel, tinted with the accent, or none. */
   beam: Beam;
+  mode: ThemeMode;
 }
 
 export interface AccentPreset {
@@ -16,10 +18,12 @@ export interface AccentPreset {
   /** Hand-tuned highlight and deep shades. Without them they're worked out from the hex. */
   hi?: string;
   ember?: string;
+  /** Darker version for light mode. */
+  light?: string;
 }
 
 export const ACCENTS: AccentPreset[] = [
-  { id: "ember", name: "Ember", hex: "#f08a2c", hi: "#f59a45", ember: "#e2551b" },
+  { id: "ember", name: "Ember", hex: "#f08a2c", hi: "#f59a45", ember: "#e2551b", light: "#d46600" },
   { id: "amber", name: "Amber", hex: "#e8b13c" },
   { id: "lime", name: "Lime", hex: "#a5cf4c" },
   { id: "teal", name: "Teal", hex: "#38c2ae" },
@@ -34,7 +38,13 @@ export const BEAMS: { id: Beam; name: string; desc: string }[] = [
   { id: "off", name: "Off", desc: "Plain dark ground, no light or grain." },
 ];
 
-export const DEFAULT_APPEARANCE: Appearance = { accent: ACCENTS[0].hex, beam: "neutral" };
+export const MODES: { id: ThemeMode; name: string; desc: string }[] = [
+  { id: "dark", name: "Dark", desc: "Graphite and flake metal." },
+  { id: "light", name: "Light", desc: "Brushed aluminium on a pale ground." },
+  { id: "system", name: "Match this device", desc: "Follows the light or dark setting of each screen it's opened on." },
+];
+
+export const DEFAULT_APPEARANCE: Appearance = { accent: ACCENTS[0].hex, beam: "neutral", mode: "dark" };
 
 const HEX = /^#[0-9a-f]{6}$/i;
 export const isHex = (s: unknown): s is string => typeof s === "string" && HEX.test(s);
@@ -43,6 +53,7 @@ export function normalizeAppearance(a: Partial<Appearance> | undefined | null): 
   return {
     accent: isHex(a?.accent) ? a.accent.toLowerCase() : DEFAULT_APPEARANCE.accent,
     beam: a?.beam === "accent" || a?.beam === "off" ? a.beam : "neutral",
+    mode: a?.mode === "light" || a?.mode === "system" ? a.mode : "dark",
   };
 }
 
@@ -94,30 +105,55 @@ export const contrast = (a: string, b: string) => {
 
 const DARK_TEXT = "#18191b";
 const GROUND = "#0b0b0c";
+const LIGHT_CARD = "#f4f4f6";
 
 /** True when an accent would be hard to see on the dark ground (below 3:1, the bar for UI parts). */
 export const tooDark = (hex: string) => contrast(hex, GROUND) < 3;
 
-/** Every CSS variable that depends on the accent. Set on <html> so the whole page follows. */
+const textOn = (hex: string) => (contrast(hex, DARK_TEXT) >= contrast(hex, "#ffffff") ? DARK_TEXT : "#ffffff");
+
+/** The accent for light mode: the same hue, darkened until it reads on a pale card (3:1 or better). */
+export function lightAccent(hex: string): string {
+  const preset = ACCENTS.find((p) => p.hex === hex);
+  if (preset?.light) return preset.light;
+  const [h, s, l0] = rgbToHsl(hexToRgb(hex));
+  let l = l0;
+  let out = hex;
+  while (contrast(out, LIGHT_CARD) < 3.2 && l > 0.05) {
+    l -= 0.02;
+    out = toHex(hslToRgb([h, Math.min(1, s * 1.05), l]));
+  }
+  return out;
+}
+
+/** Every CSS variable that depends on the accent, for both modes. Set on <html>; the stylesheet picks the set for the mode. */
 export function themeVars(a: Appearance): Record<string, string> {
   const preset = ACCENTS.find((p) => p.hex === a.accent);
-  const rgb = hexToRgb(a.accent);
-  const [h, s, l] = rgbToHsl(rgb);
+  const [h, s, l] = rgbToHsl(hexToRgb(a.accent));
   const hi = preset?.hi ?? toHex(hslToRgb([h + 4, s, Math.min(0.9, l + 0.07)]));
   const ember = preset?.ember ?? toHex(hslToRgb([h - 14, Math.min(1, s + 0.08), l * 0.8]));
-  const onAccent = contrast(a.accent, DARK_TEXT) >= contrast(a.accent, "#ffffff") ? DARK_TEXT : "#ffffff";
-  const c = rgb.join(", ");
+  const la = lightAccent(a.accent);
+  const [lh, ls, ll] = rgbToHsl(hexToRgb(la));
   return {
-    "--accent": a.accent,
-    "--accent-rgb": c,
-    "--accent-hi": hi,
-    "--accent-soft": `rgba(${c}, 0.08)`,
-    "--accent-mid": `rgba(${c}, 0.14)`,
-    "--accent-edge": `rgba(${c}, 0.7)`,
-    "--ember": ember,
-    "--ember-rgb": hexToRgb(ember).join(", "),
-    "--on-accent": onAccent,
+    "--a": a.accent,
+    "--a-rgb": hexToRgb(a.accent).join(", "),
+    "--a-hi": hi,
+    "--a-ember": ember,
+    "--a-ember-rgb": hexToRgb(ember).join(", "),
+    "--a-on": textOn(a.accent),
+    "--al": la,
+    "--al-rgb": hexToRgb(la).join(", "),
+    "--al-hi": toHex(hslToRgb([lh + 4, ls, Math.min(0.9, ll + 0.06)])),
+    "--al-on": textOn(la),
   };
+}
+
+/** Script for <head>: settles "match this device" before the first paint. */
+export const MODE_SCRIPT = `(function(){var d=document.documentElement;if(d.dataset.theme==="system"){d.dataset.mode=matchMedia("(prefers-color-scheme: light)").matches?"light":"dark"}})()`;
+
+export function resolveMode(mode: ThemeMode): "dark" | "light" {
+  if (mode !== "system") return mode;
+  return typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
 }
 
 /** Apply in the browser at once, and tell the canvases (beam, metal) to repaint. */
@@ -125,8 +161,25 @@ export function applyAppearance(a: Appearance) {
   const root = document.documentElement;
   for (const [k, v] of Object.entries(themeVars(a))) root.style.setProperty(k, v);
   root.dataset.beam = a.beam;
+  root.dataset.theme = a.mode;
+  root.dataset.mode = resolveMode(a.mode);
   dispatchEvent(new Event("themechange"));
 }
+
+/** Keep "match this device" in step when the OS switches between light and dark. Returns a cleanup. */
+export function watchSystemMode(): () => void {
+  const mq = matchMedia("(prefers-color-scheme: light)");
+  const on = () => {
+    const root = document.documentElement;
+    if (root.dataset.theme !== "system") return;
+    root.dataset.mode = mq.matches ? "light" : "dark";
+    dispatchEvent(new Event("themechange"));
+  };
+  mq.addEventListener("change", on);
+  return () => mq.removeEventListener("change", on);
+}
+
+export const isLight = () => document.documentElement.dataset.mode === "light";
 
 /** Read the live accent back from CSS, for canvas code. */
 export function liveAccent(): RGB {

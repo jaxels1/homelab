@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { registerMetal } from "@/client/metal";
-import { liveAccent } from "@/lib/theme";
+import { isLight, liveAccent, watchSystemMode } from "@/lib/theme";
 
 /** Placeholder mark until the name is settled: a window of four panes with one lit. */
 export function Logo({ size = 34 }: { size?: number }) {
@@ -34,13 +34,23 @@ export function Metal() {
   return <canvas ref={ref} aria-hidden="true" />;
 }
 
-/** Beam tint: steel grey, or the accent (softer when it's the everyday light, full for Performance). */
-function beamTint(warm: boolean): [number, number, number] {
+/**
+ * Beam ground and tint. Dark: light added to near-black. Light: a pale ground with a white sheen,
+ * or pulled toward the accent (softer for the everyday light, stronger for Performance).
+ */
+function beamTone(warm: boolean): { base: [number, number, number]; T: [number, number, number] } {
   const tinted = document.documentElement.dataset.beam === "accent";
-  if (!warm && !tinted) return [80, 80, 85];
   const [r, g, b] = liveAccent();
+  if (isLight()) {
+    const base: [number, number, number] = [226, 227, 230];
+    if (!warm && !tinted) return { base, T: [26, 26, 24] };
+    const k = warm ? 0.42 : 0.22;
+    return { base, T: [(r - 226) * k + 12, (g - 227) * k + 12, (b - 230) * k + 12] };
+  }
+  const base: [number, number, number] = [11, 11, 12];
+  if (!warm && !tinted) return { base, T: [80, 80, 85] };
   const k = warm ? 0.62 : 0.4;
-  return [r * k, g * k, b * k];
+  return { base, T: [r * k, g * k, b * k] };
 }
 
 function paintBeam(cv: HTMLCanvasElement, warm: boolean) {
@@ -60,7 +70,7 @@ function paintBeam(cv: HTMLCanvasElement, warm: boolean) {
   dx /= dl;
   dy /= dl;
   const hs2 = 2 * Math.pow(w * 0.24, 2);
-  const T = beamTint(warm);
+  const { base, T } = beamTone(warm);
   for (let y = 0; y < h; y++) {
     const py = y - oy;
     for (let x = 0; x < w; x++) {
@@ -71,9 +81,9 @@ function paintBeam(cv: HTMLCanvasElement, warm: boolean) {
       let I = Math.exp(-(v * v) / (2 * sv * sv)) * Math.exp(-u / (w * 0.9)) * 0.72 + Math.exp(-(px * px + py * py) / hs2) * 0.55;
       if (I > 1) I = 1;
       const i = (y * w + x) * 4;
-      d[i] = 11 + I * T[0];
-      d[i + 1] = 11 + I * T[1];
-      d[i + 2] = 12 + I * T[2];
+      d[i] = base[0] + I * T[0];
+      d[i + 1] = base[1] + I * T[1];
+      d[i + 2] = base[2] + I * T[2];
       d[i + 3] = 255;
     }
   }
@@ -112,7 +122,9 @@ export function Backdrop() {
     };
     addEventListener("resize", onResize);
     addEventListener("themechange", paint);
+    const unwatch = watchSystemMode();
     return () => {
+      unwatch();
       removeEventListener("resize", onResize);
       removeEventListener("themechange", paint);
     };

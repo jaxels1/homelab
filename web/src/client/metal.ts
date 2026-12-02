@@ -1,6 +1,6 @@
 "use client";
 
-import { liveAccent } from "@/lib/theme";
+import { isLight, liveAccent } from "@/lib/theme";
 
 /**
  * Metallic flake paint for hero cards: per-pixel grain plus flakes that brighten when they face a soft light.
@@ -33,7 +33,10 @@ let ro: ResizeObserver | null = null;
 /** Accent color normalized to its brightest channel. */
 let TINT: [number, number, number] = [1, 0.575, 0.183];
 
+let LIGHT = false;
+
 function readTint() {
+  LIGHT = isLight();
   const a = liveAccent();
   const m = Math.max(1, ...a);
   TINT = [a[0] / m, a[1] / m, a[2] / m];
@@ -62,7 +65,7 @@ function prep(cv: HTMLCanvasElement): MetalBuf | null {
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
       const j = y * W + x;
-      B[j] = 0.07 + 0.1 * (1 - ((x / W) * 0.4 + (y / H) * 0.6));
+      B[j] = 1 - ((x / W) * 0.4 + (y / H) * 0.6);
       G[j] = Math.random() - 0.5;
     }
   const m: MetalBuf = { D, W, H, CW, CH, ctx, im: ctx.createImageData(W, H), th, F: new Float32Array(nc), B, G, ex: new Float32Array(W), ey: new Float32Array(H) };
@@ -102,13 +105,16 @@ function draw(cv: HTMLCanvasElement) {
   const tr = 1 + warm * (TINT[0] * 1.4 - 1);
   const tg = 1 + warm * (TINT[1] * 1.4 - 1);
   const tb = 1.04 + warm * (TINT[2] * 1.4 - 1.04);
+  // Graphite in dark mode, brushed aluminium in light: only the base tone and its falloff change.
+  const b0 = LIGHT ? 0.83 : 0.07;
+  const b1 = LIGHT ? 0.09 : 0.1;
   for (let y = 0; y < H; y++) {
     const eyy = ey[y];
     const crow = (y >> 1) * CW;
     for (let x = 0; x < W; x++) {
       const sh = ex[x] * eyy;
       const j = y * W + x;
-      const base = B[j] + G[j] * (0.016 + 0.032 * sh);
+      const base = b0 + b1 * B[j] + G[j] * (0.016 + 0.032 * sh);
       const sp = sh * (0.05 + 0.17 * F[crow + (x >> 1)]);
       const i = j * 4;
       d[i] = (base + sp * tr) * 255;

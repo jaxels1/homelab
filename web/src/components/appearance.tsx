@@ -4,7 +4,7 @@ import { Check } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errText } from "@/client/api";
 import { useLive } from "@/client/store";
-import { ACCENTS, BEAMS, applyAppearance, isHex, normalizeAppearance, tooDark, type Appearance } from "@/lib/theme";
+import { ACCENTS, BEAMS, MODES, applyAppearance, isHex, normalizeAppearance, tooDark, type Appearance } from "@/lib/theme";
 
 /** Accent color and background light. Changes show at once and save a moment later. */
 export function AppearanceCard({ initial }: { initial?: Appearance }) {
@@ -51,9 +51,22 @@ export function AppearanceCard({ initial }: { initial?: Appearance }) {
     <section className="setcard card" id="appearance" aria-labelledby="look-h">
       <header>
         <h2 id="look-h">Appearance</h2>
-        <p>Pick the color for buttons, selection, charts and the insight card. The whole dashboard follows as you choose.</p>
+        <p>Light or dark, and the color for buttons, selection, charts and the insight card. The whole dashboard follows as you choose.</p>
       </header>
 
+      <div className="fld">
+        <span>Theme</span>
+        <div className="presets" role="radiogroup" aria-label="Theme">
+          {MODES.map((m) => (
+            <button key={m.id} type="button" className="pre" role="radio" aria-checked={look.mode === m.id} onClick={() => change({ mode: m.id })}>
+              <b>{m.name}</b>
+              <small>{m.desc}</small>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <span className="fldlab">Accent color</span>
       <div className="swatches" role="radiogroup" aria-label="Accent color">
         {ACCENTS.map((p) => (
           <button key={p.id} type="button" role="radio" aria-checked={look.accent === p.hex} className="sw" onClick={() => change({ accent: p.hex })}>
@@ -114,7 +127,7 @@ export function AppearanceCard({ initial }: { initial?: Appearance }) {
       {(look.accent !== ACCENTS[0].hex || look.beam !== "neutral") && (
         <div className="acts-row">
           <button className="btn ghost" type="button" onClick={() => change({ accent: ACCENTS[0].hex, beam: "neutral" })}>
-            Back to the original look
+            Back to the original color and light
           </button>
         </div>
       )}
