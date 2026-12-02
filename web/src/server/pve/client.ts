@@ -49,7 +49,7 @@ export function explain(err: unknown, host: string): HttpError {
   const e = err as NodeJS.ErrnoException & { code?: string };
   const code = e?.code ?? "";
   if (CERT_CODES.has(code))
-    return new HttpError(502, `${host} uses a certificate this server doesn't trust.`, "Proxmox ships with a self-signed certificate. Turn on “Accept self-signed certificate”, or install a trusted one on the host.");
+    return new HttpError(502, `${host} uses a certificate this server doesn't trust.`, "Proxmox ships with a self-signed certificate. Turn on “Accept a self-signed certificate”, or install a trusted one on the host.");
   if (code === "ECONNREFUSED") return new HttpError(502, `${host} refused the connection.`, "Check the port. The Proxmox web interface normally listens on 8006.");
   if (code === "ENOTFOUND" || code === "EAI_AGAIN") return new HttpError(502, `Couldn't find ${host} on the network.`, "Check the spelling, or use the IP address instead of the name.");
   if (code === "ETIMEDOUT" || code === "ECONNRESET" || code === "EHOSTUNREACH" || code === "ENETUNREACH" || code === "TIMEOUT")
@@ -119,16 +119,18 @@ export class PveClient {
             if (status >= 200 && status < 300) return resolve((json?.data ?? null) as T);
             const reason = (res.statusMessage || "").trim();
             const detail = json?.errors ? Object.entries(json.errors).map(([k, v]) => `${k}: ${String(v).trim()}`).join("; ") : "";
-            if (status === 401) return reject(new HttpError(401, "Proxmox rejected the API token.", "Check the token ID and secret. The ID looks like root@pam!steroids, and the secret is shown once when you create the token."));
+            if (status === 401) return reject(new HttpError(401, "Proxmox rejected the API token.", "Check the token ID and secret. The ID looks like dashboard@pve!web, and the secret is shown once when you create the token."));
             if (status === 403)
-              return reject(new HttpError(403, `The API token isn't allowed to do that${reason ? ` (${reason})` : ""}.`, "Give the token the PVEAdmin role on /, or untick “Privilege separation” when creating it. HANDOFF.md lists the exact permissions."));
+              return reject(new HttpError(403, `The API token isn't allowed to do that${reason ? ` (${reason})` : ""}.`, "Give the token's user the Dashboard role on /, and create the token with privilege separation off. The setup steps under “How to make an API token” list the exact commands."));
             if (status === 501 || (status === 400 && /no such|not implemented/i.test(reason + detail)))
               return reject(new HttpError(501, `This Proxmox version doesn't support that yet${reason ? ` (${reason})` : ""}.`));
             return reject(new HttpError(status >= 500 ? 502 : status, `Proxmox said: ${[reason, detail].filter(Boolean).join(". ") || `HTTP ${status}`}.`));
           });
         },
       );
-      req.setTimeout(timeoutMs, () => req.destroy(Object.assign(new Error("timeout"), { code: "TIMEOUT" })));
+      // An overall deadline, not just an idle timer: the idle timer doesn't cover a connect that the OS keeps retrying (about 21 s on Windows).
+      const deadline = setTimeout(() => req.destroy(Object.assign(new Error("timeout"), { code: "TIMEOUT" })), timeoutMs);
+      req.on("close", () => clearTimeout(deadline));
       req.on("error", (e) => reject(explain(e, this.origin.host)));
       if (body !== undefined) req.write(body);
       req.end();

@@ -25,7 +25,8 @@ export async function testConnection(input: ConnectionInput & { secret: string }
       return { ok: false, error: "That token ID doesn't look right.", hint: "It has three parts: user@realm!name, such as steroids@pve!dashboard." };
     if (!input.secret.trim()) return { ok: false, error: "Paste the token secret.", hint: "Proxmox shows it once, right after you create the token." };
     const client = new PveClient({ host: input.host, tokenId: input.tokenId, secret: input.secret, insecureTLS: input.insecureTLS });
-    const v = await client.get<{ version: string }>("/version");
+    // Short timeout on the first call so a wrong address fails in seconds, not twenty.
+    const v = await client.request<{ version: string }>("GET", "/version", undefined, 6000);
     const nodes = await client.get<{ node: string }[]>("/nodes");
     // A token with no rights still passes /version. Check that it can see something useful.
     await client.get("/cluster/resources", { type: "vm" });
