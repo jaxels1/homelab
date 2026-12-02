@@ -1,0 +1,291 @@
+/** Types shared by the browser and the server. Sizes are bytes, times are unix seconds, rates are bytes/s. */
+
+export type Mode = "demo" | "proxmox";
+export type GuestType = "qemu" | "lxc";
+export type GuestStatus = "running" | "stopped" | "paused" | "starting" | "stopping" | "installing" | "unknown";
+export type GuestAction = "start" | "shutdown" | "stop" | "reboot";
+export type Profile = "quiet" | "performance";
+
+export interface Capabilities {
+  /** Quiet / Performance switch (demo only: not in the Proxmox API). */
+  powerProfile: boolean;
+  /** Join Wi-Fi from the dashboard (demo only). */
+  wifi: boolean;
+  /** Proxmox VE 9.1+ can create containers from OCI images. */
+  oci: boolean;
+  /** Per-core clocks, temperatures and watts at the wall (demo only). */
+  sensors: boolean;
+  /** Link to the Proxmox web console for a guest. */
+  console: boolean;
+}
+
+export interface NodeInfo {
+  name: string;
+  online: boolean;
+  model?: string;
+  cpuModel: string;
+  cores: number;
+  /** 0..1 */
+  cpu: number;
+  memUsed: number;
+  memTotal: number;
+  rootUsed: number;
+  rootTotal: number;
+  uptime: number;
+  netIn: number;
+  netOut: number;
+  pveVersion: string;
+  loadavg: [number, number, number];
+  /** Demo sensors */
+  coreClocks?: number[];
+  tempC?: number;
+  powerW?: number;
+  fanRpm?: number;
+}
+
+export interface GuestApp {
+  /** Catalog id, when Steroids installed it or recognised it. */
+  id?: string;
+  /** Where the launcher opens it. */
+  url?: string;
+}
+
+export interface Guest {
+  /** `${node}/${type}/${vmid}` */
+  id: string;
+  vmid: number;
+  node: string;
+  type: GuestType;
+  name: string;
+  status: GuestStatus;
+  /** 0..1 of its own cores */
+  cpu: number;
+  cores: number;
+  mem: number;
+  maxmem: number;
+  disk: number;
+  maxdisk: number;
+  netIn: number;
+  netOut: number;
+  uptime: number;
+  tags: string[];
+  template: boolean;
+  app?: GuestApp;
+  ip?: string;
+  /** 0..1 while installing */
+  progress?: number;
+  onboot?: boolean;
+}
+
+export interface GuestRef {
+  node: string;
+  type: GuestType;
+  vmid: number;
+}
+
+export interface StoragePool {
+  id: string;
+  node: string;
+  name: string;
+  type: string;
+  content: string[];
+  used: number;
+  total: number;
+  active: boolean;
+  shared: boolean;
+  /** Backed by a disk that SMART says is failing. */
+  atRisk?: boolean;
+}
+
+export type DiskHealth = "ok" | "warning" | "failed" | "unknown";
+
+export interface Disk {
+  node: string;
+  dev: string;
+  model: string;
+  serial?: string;
+  size: number;
+  kind: "ssd" | "hdd" | "nvme" | "usb" | "unknown";
+  health: DiskHealth;
+  /** Percent of rated life left (SSD/NVMe). */
+  wearout?: number;
+  tempC?: number;
+  note?: string;
+  usedBy?: string;
+}
+
+export interface ShareMount {
+  guest: string;
+  guestName: string;
+  path: string;
+}
+
+export interface Share {
+  id: string;
+  name: string;
+  node: string;
+  hostPath: string;
+  pool?: string;
+  used?: number;
+  mounts: ShareMount[];
+  /** Command to run once in the host shell when the folder doesn't exist yet. */
+  setup?: string;
+}
+
+export interface StorageView {
+  pools: StoragePool[];
+  disks: Disk[];
+  shares: Share[];
+}
+
+export type TaskStatus = "running" | "ok" | "error";
+
+export interface Task {
+  id: string;
+  node: string;
+  type: string;
+  /** Guest id or other target. */
+  target?: string;
+  title: string;
+  user: string;
+  start: number;
+  end?: number;
+  status: TaskStatus;
+  exit?: string;
+  /** 0..1 when known */
+  progress?: number;
+}
+
+export interface LogLine {
+  n: number;
+  t: string;
+}
+
+export interface TaskDetail extends Task {
+  lines: LogLine[];
+  /** Line number to ask for next. */
+  next: number;
+  /** Set when the task created something the UI can open. */
+  result?: { guest?: string; url?: string; finishCommand?: string; consoleUrl?: string };
+}
+
+export interface Overview {
+  mode: Mode;
+  cluster: string;
+  nodes: NodeInfo[];
+  guests: Guest[];
+  pools: StoragePool[];
+  disks: Disk[];
+  tasks: Task[];
+  updates: { node: string; count: number; pve?: string }[];
+  capabilities: Capabilities;
+  profile: Profile;
+  ts: number;
+}
+
+export interface RrdPoint {
+  t: number;
+  /** 0..1 */
+  cpu: number;
+  memUsed: number;
+  memTotal: number;
+  netIn: number;
+  netOut: number;
+  powerW?: number;
+}
+
+export interface NetInterface {
+  name: string;
+  kind: "ethernet" | "bridge" | "bond" | "vlan" | "wireless" | "other";
+  active: boolean;
+  address?: string;
+  gateway?: string;
+  speed?: string;
+  ports?: string;
+  ssid?: string;
+}
+
+export interface NetworkView {
+  node: string;
+  interfaces: NetInterface[];
+  /** True when the host can join Wi-Fi from the dashboard. */
+  wifi: boolean;
+}
+
+export interface WifiNetwork {
+  ssid: string;
+  signal: number;
+  band: string;
+  secure: boolean;
+  connected?: boolean;
+}
+
+export interface InstallOptions {
+  nodes: { name: string; cores: number; memFree: number; memTotal: number }[];
+  storages: { id: string; node: string; name: string; free: number; total: number; atRisk?: boolean }[];
+  bridges: string[];
+  nextId: number;
+  oci: boolean;
+  shares: Share[];
+  /** Installer images already on the host, for virtual machine apps. */
+  isos: { volid: string; name: string; node: string }[];
+}
+
+export interface InstallRequest {
+  app: string;
+  name: string;
+  node: string;
+  storage: string;
+  cores: number;
+  memoryMB: number;
+  diskGB: number;
+  webPort?: number;
+  vmid?: number;
+  bridge?: string;
+  ip?: string;
+  gateway?: string;
+  onboot?: boolean;
+  share?: { id: string; path: string };
+  /** Virtual machine apps: an ISO already on the host (volid) or a link to download one. */
+  iso?: string;
+  isoUrl?: string;
+}
+
+export interface ConnectionInput {
+  host: string;
+  tokenId: string;
+  secret?: string;
+  insecureTLS: boolean;
+}
+
+export interface Status {
+  mode: Mode;
+  onboarded: boolean;
+  host?: string;
+  tokenId?: string;
+  hasSecret: boolean;
+  insecureTLS: boolean;
+  /** Set by environment variables, so the UI can't change it. */
+  locked: boolean;
+}
+
+export interface TestResult {
+  ok: boolean;
+  version?: string;
+  nodes?: string[];
+  /** Plain-language reason and fix when it failed. */
+  error?: string;
+  hint?: string;
+}
+
+export type WidgetSize = "s" | "m" | "l";
+export interface WidgetItem {
+  id: string;
+  type: string;
+  size: WidgetSize;
+}
+
+export interface Prefs {
+  layout: WidgetItem[] | null;
+  preset: string;
+}

@@ -1,0 +1,476 @@
+/**
+ * The app store catalog. Each entry says how Steroids installs the app on a real host:
+ * - `oci`: Proxmox VE 9.1+ application container from an OCI image.
+ * - `compose`: Debian container with nesting, finished by one `pct exec` command (multi-container apps).
+ * - `vm-iso`: a virtual machine booted from the vendor's installer ISO.
+ */
+
+export type Category = "gaming" | "nas" | "media" | "network" | "home";
+export type InstallKind = "oci" | "compose" | "vm-iso";
+export type Tier = "light" | "standard" | "heavy";
+
+export interface Resources {
+  cores: number;
+  memoryMB: number;
+  diskGB: number;
+}
+
+export interface AppPort {
+  port: number;
+  protocol: "tcp" | "udp";
+  label: string;
+}
+
+export interface CatalogApp {
+  id: string;
+  name: string;
+  tagline: string;
+  description: string;
+  category: Category;
+  icon: string;
+  kind: InstallKind;
+  /** OCI image reference for `oci` apps. */
+  image?: string;
+  /** Shell run inside the container for `compose` apps. */
+  setup?: string;
+  /** Where to get the installer for `vm-iso` apps. */
+  isoPage?: string;
+  isoFile?: string;
+  ports: AppPort[];
+  /** Port the launcher opens, or none for headless servers. */
+  web?: { port: number; scheme: "http" | "https"; path?: string };
+  resources: Record<Tier, Resources>;
+  /** Folder inside the app that makes sense to back with a shared folder. */
+  dataPath?: string;
+  env?: Record<string, string>;
+  /** One plain sentence shown before install when something needs attention. */
+  note?: string;
+  website: string;
+  featured?: boolean;
+}
+
+export const CATEGORIES: { id: Category; name: string }[] = [
+  { id: "media", name: "Media" },
+  { id: "nas", name: "NAS & Storage" },
+  { id: "network", name: "Networking" },
+  { id: "home", name: "Productivity & Smart Home" },
+  { id: "gaming", name: "Gaming" },
+];
+
+const r = (cores: number, memoryMB: number, diskGB: number): Resources => ({ cores, memoryMB, diskGB });
+
+export const CATALOG: CatalogApp[] = [
+  {
+    id: "jellyfin",
+    name: "Jellyfin",
+    tagline: "Stream your movies and shows to every screen",
+    description:
+      "A free media server. Point it at a folder of films, series or music and it fetches artwork, keeps track of what you've watched and streams to phones, TVs and browsers.",
+    category: "media",
+    icon: "film",
+    kind: "oci",
+    image: "docker.io/jellyfin/jellyfin:latest",
+    ports: [
+      { port: 8096, protocol: "tcp", label: "Web and apps" },
+      { port: 7359, protocol: "udp", label: "Discovery on your network" },
+    ],
+    web: { port: 8096, scheme: "http" },
+    resources: { light: r(2, 2048, 8), standard: r(4, 4096, 16), heavy: r(6, 8192, 32) },
+    dataPath: "/media",
+    website: "https://jellyfin.org",
+    featured: true,
+  },
+  {
+    id: "immich",
+    name: "Immich",
+    tagline: "Back up the photos on your phones",
+    description:
+      "A self-hosted photo library with automatic phone backup, face grouping and search. It runs as a small stack of containers, so Steroids sets up Docker inside one container.",
+    category: "media",
+    icon: "images",
+    kind: "compose",
+    setup:
+      "curl -fsSL https://get.docker.com | sh && mkdir -p /opt/immich && cd /opt/immich && curl -fsSLO https://github.com/immich-app/immich/releases/latest/download/docker-compose.yml && curl -fsSL -o .env https://github.com/immich-app/immich/releases/latest/download/example.env && docker compose up -d",
+    ports: [{ port: 2283, protocol: "tcp", label: "Web and apps" }],
+    web: { port: 2283, scheme: "http" },
+    resources: { light: r(2, 4096, 16), standard: r(4, 6144, 32), heavy: r(6, 8192, 64) },
+    dataPath: "/opt/immich/library",
+    note: "Machine learning uses most of the memory. Standard is the smallest size that runs face search well.",
+    website: "https://immich.app",
+    featured: true,
+  },
+  {
+    id: "plex",
+    name: "Plex",
+    tagline: "The media server most TVs already have an app for",
+    description:
+      "Organises your media and streams it to Plex apps. Some features, such as hardware transcoding and downloads, need a Plex Pass.",
+    category: "media",
+    icon: "clapperboard",
+    kind: "oci",
+    image: "docker.io/plexinc/pms-docker:latest",
+    ports: [{ port: 32400, protocol: "tcp", label: "Web and apps" }],
+    web: { port: 32400, scheme: "http", path: "/web" },
+    resources: { light: r(2, 2048, 8), standard: r(4, 4096, 16), heavy: r(6, 8192, 32) },
+    dataPath: "/data",
+    website: "https://www.plex.tv",
+  },
+  {
+    id: "audiobookshelf",
+    name: "Audiobookshelf",
+    tagline: "Audiobooks and podcasts that remember your place",
+    description: "Serves your audiobooks and podcasts with progress sync across the phone apps.",
+    category: "media",
+    icon: "headphones",
+    kind: "oci",
+    image: "ghcr.io/advplyr/audiobookshelf:latest",
+    ports: [{ port: 80, protocol: "tcp", label: "Web and apps" }],
+    web: { port: 80, scheme: "http" },
+    resources: { light: r(1, 512, 4), standard: r(2, 1024, 8), heavy: r(2, 2048, 16) },
+    dataPath: "/audiobooks",
+    website: "https://www.audiobookshelf.org",
+  },
+  {
+    id: "filebrowser",
+    name: "File Browser",
+    tagline: "Your shared folders in a browser tab",
+    description:
+      "Upload, download, rename and share files in your shared folders from any browser. A friendly front door for the NAS.",
+    category: "nas",
+    icon: "folder-open",
+    kind: "oci",
+    image: "docker.io/filebrowser/filebrowser:latest",
+    ports: [{ port: 80, protocol: "tcp", label: "Web" }],
+    web: { port: 80, scheme: "http" },
+    resources: { light: r(1, 256, 2), standard: r(1, 512, 4), heavy: r(2, 1024, 8) },
+    dataPath: "/srv",
+    website: "https://filebrowser.org",
+    featured: true,
+  },
+  {
+    id: "samba",
+    name: "Samba file sharing",
+    tagline: "Shared folders that show up in Finder and Explorer",
+    description:
+      "Turns a shared folder into a network drive for Windows, macOS and Linux. Pick a shared folder during install and it's shared under the same name.",
+    category: "nas",
+    icon: "share",
+    kind: "oci",
+    image: "ghcr.io/servercontainers/samba:latest",
+    ports: [{ port: 445, protocol: "tcp", label: "Windows file sharing (SMB)" }],
+    resources: { light: r(1, 256, 2), standard: r(1, 512, 4), heavy: r(2, 1024, 4) },
+    dataPath: "/shares/data",
+    website: "https://www.samba.org",
+  },
+  {
+    id: "truenas",
+    name: "TrueNAS SCALE",
+    tagline: "A full NAS operating system with ZFS",
+    description:
+      "Runs as its own virtual machine. Best when you can pass whole disks through to it. Steroids creates the machine and boots the installer; you finish setup in the console.",
+    category: "nas",
+    icon: "database",
+    kind: "vm-iso",
+    isoPage: "https://www.truenas.com/download-truenas-scale/",
+    isoFile: "TrueNAS-SCALE.iso",
+    ports: [{ port: 443, protocol: "tcp", label: "Web interface" }],
+    web: { port: 443, scheme: "https" },
+    resources: { light: r(2, 8192, 32), standard: r(4, 16384, 32), heavy: r(6, 32768, 64) },
+    note: "TrueNAS wants at least 8 GB of memory and whole disks. On a single-disk mini PC, File Browser plus Samba is lighter.",
+    website: "https://www.truenas.com",
+  },
+  {
+    id: "openmediavault",
+    name: "OpenMediaVault",
+    tagline: "A light NAS for small machines",
+    description:
+      "A Debian-based NAS with a web interface for shares, users and plugins. Runs as its own virtual machine; you finish the installer in the console.",
+    category: "nas",
+    icon: "server",
+    kind: "vm-iso",
+    isoPage: "https://www.openmediavault.org/download.html",
+    isoFile: "openmediavault_amd64.iso",
+    ports: [{ port: 80, protocol: "tcp", label: "Web interface" }],
+    web: { port: 80, scheme: "http" },
+    resources: { light: r(1, 2048, 16), standard: r(2, 4096, 16), heavy: r(4, 8192, 32) },
+    website: "https://www.openmediavault.org",
+  },
+  {
+    id: "syncthing",
+    name: "Syncthing",
+    tagline: "Keep folders in sync between your devices",
+    description: "Peer-to-peer folder sync. No cloud account, and files never leave your devices.",
+    category: "nas",
+    icon: "folder-sync",
+    kind: "oci",
+    image: "docker.io/syncthing/syncthing:latest",
+    ports: [
+      { port: 8384, protocol: "tcp", label: "Web" },
+      { port: 22000, protocol: "tcp", label: "Sync" },
+      { port: 21027, protocol: "udp", label: "Discovery" },
+    ],
+    web: { port: 8384, scheme: "http" },
+    resources: { light: r(1, 256, 2), standard: r(1, 512, 4), heavy: r(2, 1024, 8) },
+    dataPath: "/var/syncthing",
+    website: "https://syncthing.net",
+  },
+  {
+    id: "pihole",
+    name: "Pi-hole",
+    tagline: "Block ads for every device at home",
+    description:
+      "A DNS server that drops requests to ad and tracker domains. Point your router's DNS at it and every phone, TV and laptop is covered.",
+    category: "network",
+    icon: "shield-check",
+    kind: "oci",
+    image: "docker.io/pihole/pihole:latest",
+    ports: [
+      { port: 80, protocol: "tcp", label: "Admin page" },
+      { port: 53, protocol: "udp", label: "DNS" },
+      { port: 53, protocol: "tcp", label: "DNS" },
+    ],
+    web: { port: 80, scheme: "http", path: "/admin" },
+    resources: { light: r(1, 256, 2), standard: r(1, 512, 4), heavy: r(2, 1024, 4) },
+    note: "Give it a fixed address under Advanced, so your router can point at it.",
+    website: "https://pi-hole.net",
+    featured: true,
+  },
+  {
+    id: "adguard",
+    name: "AdGuard Home",
+    tagline: "Network-wide ad blocking with encrypted DNS",
+    description: "Blocks ads and trackers for your whole network and can forward DNS over HTTPS.",
+    category: "network",
+    icon: "shield-half",
+    kind: "oci",
+    image: "docker.io/adguard/adguardhome:latest",
+    ports: [
+      { port: 3000, protocol: "tcp", label: "First-time setup" },
+      { port: 53, protocol: "udp", label: "DNS" },
+    ],
+    web: { port: 3000, scheme: "http" },
+    resources: { light: r(1, 256, 2), standard: r(1, 512, 4), heavy: r(2, 1024, 4) },
+    website: "https://adguard.com/adguard-home/overview.html",
+  },
+  {
+    id: "npm",
+    name: "Nginx Proxy Manager",
+    tagline: "Nice addresses and HTTPS for your apps",
+    description:
+      "Gives apps names like photos.home.example with free Let's Encrypt certificates, all from a web page instead of config files.",
+    category: "network",
+    icon: "waypoints",
+    kind: "oci",
+    image: "docker.io/jc21/nginx-proxy-manager:latest",
+    ports: [
+      { port: 81, protocol: "tcp", label: "Admin page" },
+      { port: 80, protocol: "tcp", label: "HTTP" },
+      { port: 443, protocol: "tcp", label: "HTTPS" },
+    ],
+    web: { port: 81, scheme: "http" },
+    resources: { light: r(1, 512, 4), standard: r(1, 1024, 4), heavy: r(2, 1024, 8) },
+    website: "https://nginxproxymanager.com",
+  },
+  {
+    id: "wg-easy",
+    name: "WireGuard Easy",
+    tagline: "Reach your lab from anywhere",
+    description: "A WireGuard VPN with a web page for adding phones and laptops by QR code.",
+    category: "network",
+    icon: "lock-keyhole",
+    kind: "oci",
+    image: "ghcr.io/wg-easy/wg-easy:latest",
+    ports: [
+      { port: 51821, protocol: "tcp", label: "Web" },
+      { port: 51820, protocol: "udp", label: "VPN" },
+    ],
+    web: { port: 51821, scheme: "http" },
+    resources: { light: r(1, 256, 2), standard: r(1, 512, 2), heavy: r(2, 512, 4) },
+    note: "Forward UDP port 51820 on your router to this app's address so devices can connect from outside.",
+    website: "https://github.com/wg-easy/wg-easy",
+  },
+  {
+    id: "uptime-kuma",
+    name: "Uptime Kuma",
+    tagline: "Know when something goes down",
+    description: "Checks your sites and apps every minute and tells you on your phone when one stops answering.",
+    category: "network",
+    icon: "heart-pulse",
+    kind: "oci",
+    image: "docker.io/louislam/uptime-kuma:1",
+    ports: [{ port: 3001, protocol: "tcp", label: "Web" }],
+    web: { port: 3001, scheme: "http" },
+    resources: { light: r(1, 256, 2), standard: r(1, 512, 4), heavy: r(2, 1024, 4) },
+    website: "https://uptime.kuma.pet",
+  },
+  {
+    id: "home-assistant",
+    name: "Home Assistant",
+    tagline: "Run your smart home locally",
+    description:
+      "Connects lights, sensors, thermostats and thousands of other devices, with automations that keep working when the internet doesn't.",
+    category: "home",
+    icon: "house",
+    kind: "oci",
+    image: "ghcr.io/home-assistant/home-assistant:stable",
+    ports: [{ port: 8123, protocol: "tcp", label: "Web and apps" }],
+    web: { port: 8123, scheme: "http" },
+    resources: { light: r(2, 2048, 8), standard: r(2, 4096, 16), heavy: r(4, 4096, 32) },
+    note: "This is Home Assistant Container. Add-ons need Home Assistant OS, which runs as a full virtual machine.",
+    website: "https://www.home-assistant.io",
+    featured: true,
+  },
+  {
+    id: "vaultwarden",
+    name: "Vaultwarden",
+    tagline: "A password manager for the whole family",
+    description: "A lightweight server for the Bitwarden apps and browser extensions.",
+    category: "home",
+    icon: "key-round",
+    kind: "oci",
+    image: "docker.io/vaultwarden/server:latest",
+    ports: [{ port: 80, protocol: "tcp", label: "Web vault and apps" }],
+    web: { port: 80, scheme: "http" },
+    resources: { light: r(1, 256, 2), standard: r(1, 512, 4), heavy: r(2, 1024, 4) },
+    note: "Browsers only open the web vault over HTTPS. Put it behind Nginx Proxy Manager before you sign in.",
+    website: "https://github.com/dani-garcia/vaultwarden",
+  },
+  {
+    id: "nextcloud",
+    name: "Nextcloud",
+    tagline: "Files, calendars and contacts you own",
+    description: "Your own cloud drive with calendar and contact sync for phones and desktops.",
+    category: "home",
+    icon: "cloud",
+    kind: "oci",
+    image: "docker.io/library/nextcloud:latest",
+    ports: [{ port: 80, protocol: "tcp", label: "Web and apps" }],
+    web: { port: 80, scheme: "http" },
+    resources: { light: r(2, 1024, 16), standard: r(2, 2048, 32), heavy: r(4, 4096, 64) },
+    dataPath: "/var/www/html/data",
+    website: "https://nextcloud.com",
+  },
+  {
+    id: "paperless",
+    name: "Paperless-ngx",
+    tagline: "Scan it, search it, shred the paper",
+    description: "Reads your scanned letters and receipts, tags them and makes every word searchable.",
+    category: "home",
+    icon: "file-text",
+    kind: "compose",
+    setup:
+      "curl -fsSL https://get.docker.com | sh && mkdir -p /opt/paperless && cd /opt/paperless && curl -fsSLO https://raw.githubusercontent.com/paperless-ngx/paperless-ngx/main/docker/compose/docker-compose.sqlite.yml && mv docker-compose.sqlite.yml docker-compose.yml && curl -fsSL -o docker-compose.env https://raw.githubusercontent.com/paperless-ngx/paperless-ngx/main/docker/compose/docker-compose.env && docker compose up -d",
+    ports: [{ port: 8000, protocol: "tcp", label: "Web" }],
+    web: { port: 8000, scheme: "http" },
+    resources: { light: r(2, 2048, 8), standard: r(2, 4096, 16), heavy: r(4, 4096, 32) },
+    dataPath: "/opt/paperless/consume",
+    website: "https://docs.paperless-ngx.com",
+  },
+  {
+    id: "node-red",
+    name: "Node-RED",
+    tagline: "Wire up automations by dragging boxes",
+    description: "A visual tool for connecting devices, APIs and services. Popular next to Home Assistant.",
+    category: "home",
+    icon: "workflow",
+    kind: "oci",
+    image: "docker.io/nodered/node-red:latest",
+    ports: [{ port: 1880, protocol: "tcp", label: "Editor" }],
+    web: { port: 1880, scheme: "http" },
+    resources: { light: r(1, 256, 2), standard: r(1, 512, 4), heavy: r(2, 1024, 4) },
+    website: "https://nodered.org",
+  },
+  {
+    id: "gitea",
+    name: "Gitea",
+    tagline: "Your own place for code",
+    description: "Git hosting with pull requests, issues and a package registry, light enough for a mini PC.",
+    category: "home",
+    icon: "git-branch",
+    kind: "oci",
+    image: "docker.io/gitea/gitea:latest",
+    ports: [
+      { port: 3000, protocol: "tcp", label: "Web" },
+      { port: 22, protocol: "tcp", label: "Git over SSH" },
+    ],
+    web: { port: 3000, scheme: "http" },
+    resources: { light: r(1, 512, 8), standard: r(2, 1024, 16), heavy: r(2, 2048, 32) },
+    website: "https://about.gitea.com",
+  },
+  {
+    id: "crafty",
+    name: "Crafty Controller",
+    tagline: "Run Minecraft servers from a web page",
+    description:
+      "Creates, starts, backs up and updates Minecraft Java and Bedrock servers. Friends join with the app's address.",
+    category: "gaming",
+    icon: "pickaxe",
+    kind: "oci",
+    image: "registry.gitlab.com/crafty-controller/crafty-4:latest",
+    ports: [
+      { port: 8443, protocol: "tcp", label: "Web" },
+      { port: 25565, protocol: "tcp", label: "Minecraft Java" },
+      { port: 19132, protocol: "udp", label: "Minecraft Bedrock" },
+    ],
+    web: { port: 8443, scheme: "https" },
+    resources: { light: r(2, 4096, 16), standard: r(4, 6144, 24), heavy: r(4, 8192, 40) },
+    note: "The first sign-in password is written to the app's logs. Open Logs after install to copy it.",
+    website: "https://craftycontrol.com",
+    featured: true,
+  },
+  {
+    id: "valheim",
+    name: "Valheim server",
+    tagline: "A dedicated world for your Viking crew",
+    description: "Keeps your Valheim world online when the host player logs off, with automatic backups.",
+    category: "gaming",
+    icon: "swords",
+    kind: "oci",
+    image: "docker.io/lloesche/valheim-server:latest",
+    ports: [
+      { port: 2456, protocol: "udp", label: "Game" },
+      { port: 2457, protocol: "udp", label: "Game" },
+    ],
+    resources: { light: r(2, 4096, 16), standard: r(2, 6144, 16), heavy: r(4, 8192, 24) },
+    env: { SERVER_NAME: "Homelab", WORLD_NAME: "Dedicated", SERVER_PASS: "change-me" },
+    note: "Change the server password in the app's settings before friends join.",
+    website: "https://github.com/lloesche/valheim-server-docker",
+  },
+  {
+    id: "minecraft-bedrock",
+    name: "Minecraft Bedrock",
+    tagline: "A world for phones, consoles and Windows",
+    description: "A plain Bedrock Dedicated Server. Players on Switch, Xbox, phones and Windows can join.",
+    category: "gaming",
+    icon: "box",
+    kind: "oci",
+    image: "docker.io/itzg/minecraft-bedrock-server:latest",
+    ports: [{ port: 19132, protocol: "udp", label: "Game" }],
+    resources: { light: r(1, 1024, 4), standard: r(2, 2048, 8), heavy: r(4, 4096, 16) },
+    env: { EULA: "TRUE" },
+    note: "Installing accepts the Minecraft End User License Agreement.",
+    website: "https://www.minecraft.net/en-us/download/server/bedrock",
+  },
+];
+
+export const CATALOG_BY_ID: Record<string, CatalogApp> = Object.fromEntries(CATALOG.map((a) => [a.id, a]));
+
+export function appUrl(app: CatalogApp, ip: string | undefined, port?: number): string | undefined {
+  if (!app.web || !ip) return undefined;
+  const p = port ?? app.web.port;
+  const def = (app.web.scheme === "http" && p === 80) || (app.web.scheme === "https" && p === 443);
+  return `${app.web.scheme}://${ip}${def ? "" : `:${p}`}${app.web.path ?? ""}`;
+}
+
+/** Recognise well-known apps in guests Steroids didn't install, by tag or name. */
+export function guessApp(name: string, tags: string[]): CatalogApp | undefined {
+  for (const t of tags) {
+    const m = /^app-(.+)$/.exec(t);
+    if (m && CATALOG_BY_ID[m[1]]) return CATALOG_BY_ID[m[1]];
+  }
+  const n = name.toLowerCase().replace(/[^a-z0-9]/g, "");
+  return CATALOG.find((a) => {
+    const k = a.id.replace(/[^a-z0-9]/g, "");
+    return n === k || n.startsWith(k) || n.includes(a.name.toLowerCase().replace(/[^a-z0-9]/g, ""));
+  });
+}
