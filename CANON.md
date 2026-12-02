@@ -1,70 +1,70 @@
-# Proxmox Steroids: Brand & Art Canon
+# Homelab (working name): Brand & Art Canon
 
-Living art bible. Read before any visual, UI, or copy change. Update the Change Log when the user intentionally evolves the brand.
+Living art bible. Read it before any visual, UI or copy change. When the user deliberately changes the brand, log it in the Change Log. The product name is still a placeholder: use `BRAND` from `web/src/lib/brand.ts` and never hard-code it.
 
 ## Direction
-Modern minimalist consumer OS for homelabbers. Calm neutral chrome, one accent, and quiet nods to the hardware people actually run: TinyMiniMicro mini PCs (HP ProDesk/EliteDesk, Lenovo ThinkCentre Tiny, Dell OptiPlex Micro) and 10-inch mini racks.
+A dark, calm home screen for the machine under the desk. The cards are cut from brushed metal with a flake finish that catches a light following the pointer. One grained diagonal beam lights the page from behind. Chrome stays colorless. Orange appears only where something wants your attention or your click.
 
-References and what is borrowed:
-- **UniFi OS:** restraint, and the lesson from its critiques that the home screen should lead to actions, not just statistics.
-- **Mini PC chassis:** graphite and aluminium finishes, perforated vent grids, a single small power LED.
-- **Teenage Engineering:** the chrome stays colorless; color lives only in the thing being shown.
+References and what each one gives:
+- **Mini PC chassis** (HP ProDesk, ThinkCentre Tiny): the graphite and anodised finish, and a single small power LED (the orange pane in the logo).
+- **UniFi OS:** restraint, and a home screen that leads to actions rather than piling up statistics.
+- **Teenage Engineering:** the chrome stays neutral and color lives in the thing being shown.
 
-## Palette: 70 / 20 / 10
-Count by screen area. Status is carried by shape first (filled dot = running, ring = stopped, half = starting), so color is never the only signal.
+The approved reference is `design/prototype.html`.
 
-### 70%: Base neutrals (grounds, surfaces, lines)
-| Token | Light ("Aluminium") | Dark ("Graphite") | Use |
-|---|---|---|---|
-| `ground` | `#ECEDEE` | `#18191B` | Page |
-| `surface` | `#F7F7F8` | `#222326` | Cards, panels, rows |
-| `line` | `#DCDDDF` | `#303236` | Hairlines, dividers (decorative only) |
+## Palette (dark, shipping)
+| Token | Value | Use |
+|---|---|---|
+| `--bg` | `#0B0B0C` | Page ground under the beam and grain |
+| `--ink` | `#EDEEEF` | Primary text, icons, running status dots, data lines |
+| `--mute` | `#8B8E94` | Secondary text, unused data |
+| `--line` / `--line-2` | white at 7.5% / 12% | Hairlines and card edges (decorative only) |
+| card gradient | `rgba(30,30,33,.82)` to `rgba(15,15,17,.88)` | Card surface |
+| `--accent` | `#F08A2C` | One primary action per view, selection, focus ring, Performance mode |
+| `--accent-hi` | `#F59A45` | Accent highlight inside the beam and the insight card |
+| `--ember` | `#E2551B` | Deep end of the warm beam and the insight card glow |
+| `--on-accent` | `#18191B` | Text on an orange fill. Never white on orange. |
+| `--alert` | `#EC6157` | Failures only: SMART errors, failed tasks, full pools |
 
-### 20%: Secondary neutrals (text, icons, chassis fills, data)
-| Token | Light | Dark | Use |
-|---|---|---|---|
-| `ink` | `#1D1E20` | `#EDEEEF` | Primary text, icons, filled status dots, data bars |
-| `steel` | `#64676C` | `#9A9DA2` | Secondary text, unused data, vent perforation |
+Ratio by screen area: about 85% ground and card neutrals, 12% ink and mute text, and at most 3% orange. Alert red stays under about 1% and appears only when something is actually wrong.
 
-### 10%: Accent and alert
-| Token | Light | Dark | Use |
-|---|---|---|---|
-| `accent` | `#D46600` | `#F08A2C` | Proxmox-orange family. Primary action fill, selection, focus ring, the host power LED. One primary action per view. |
-| `accent-text` | `#A35000` | `#F08A2C` | Orange as small text (links, inline emphasis), rarely |
-| `alert` | `#C8372D` | `#EC6157` | Failures only (SMART errors, degraded pool, failed task). Must stay under ~1% of the screen. |
+Status is carried by shape first: a filled dot means running, a ring means stopped, and a half dot means starting. Color is never the only signal.
 
-Why orange: it's the one color homelabbers already tie to their hypervisor, so the single accent reads as "Proxmox" without a logo.
-
-### Contrast (WCAG, checked 2026-12-01)
-- `ink` on `surface`: 15.6 (light), 13.5 (dark). `steel` on `surface`: 5.3 / 5.8.
-- On an `accent` fill, text is `ink` (light, 4.5:1) or `ground` (dark, 7.0:1). Never white text on orange (3.2:1).
-- `accent` as a UI fill vs `surface`: 3.4 (light), 6.3 (dark). `accent-text` on `surface`: 5.3 (light).
-- `alert` on `surface`: 4.9 (light), 4.8 (dark).
-- `line` is decorative (1.2-1.3:1). Controls must not rely on it as their only boundary.
+### Light theme (planned, not built)
+`ground #ECEDEE`, `surface #F7F7F8`, `line #DCDDDF`, `ink #1D1E20`, `steel #64676C`, `accent #D46600`, `accent-text #A35000`, `alert #C8372D`. Use brushed aluminium in place of graphite flake.
 
 ## Typography
-- Display and UI: **IBM Plex Sans** (a nod to ThinkCentre's IBM lineage). Light 300 for the greeting, 400 and 500 for UI. Two weights per view at most.
-- Mono: **IBM Plex Mono**, only for real machine strings (addresses, VMIDs, paths). Never for decorative labels.
-- Sentence case everywhere. No all-caps labels. Numbers use `tabular-nums`.
+- **IBM Plex Sans** for display and UI, at weights 400 and 500, with 300 for the greeting. Use two weights per view at most.
+- **IBM Plex Mono** only for real machine strings: addresses, VMIDs and paths.
+- Sentence case everywhere and no all-caps labels. Numbers use `tabular-nums`.
 
-## Surfaces, Shapes & Motion
-- Rhythm: vertical spacing snaps to 44 px, one rack unit (1U = 44.45 mm). Half-unit 22 px for tight spacing.
-- Radius: 6 px controls, 12 px rows and cards, 20 px for the host panel. Nothing fully round except status dots.
-- Depth: flat surfaces separated by tone, not shadows. A perforated vent pattern (`steel` dots on `surface`) may appear on hardware-like panels, at low contrast and never behind text.
-- Motion: utilitarian surfaces use instant or ≤120 ms opacity/transform. Springs only for drawers and sheets (stiffness 380–450, damping 30–34). Respect reduced motion.
+## Surfaces
+- **Cards:** radius 18 px. Rows and controls: 12 px. Pills and chips are fully rounded.
+- **Metal cards** (`.w.metal`, the store feature, pools, hardware) use the shared flake canvas engine in `web/src/client/metal.ts`. Use them sparingly, at most three or four per screen.
+- **Insight card:** an orange micro-grid with an ember glow. It is the only warm surface on the home screen.
+- **Depth:** separation comes from tone and one inset highlight line, not drop shadows.
+
+## Motion
+- Utilitarian surfaces (tables, settings, the palette) are instant or take at most 120 ms, using opacity and transform only.
+- Sheets slide in on `--spring`. The Quiet/Performance knob and switches use the same spring.
+- When the home grid first paints, widgets enter once with a 28 ms stagger. There is no other ambient motion apart from the pointer-led metal light.
+- Pressing tappable cards scales them to 0.985 for 80 ms.
+- `prefers-reduced-motion` turns all of this off.
 
 ## Voice & Copy
-- Plain, warm, short. Random greeting on the home screen ("Rise and shine", "Welcome back"), but every status line states a fact.
-- Name things by what users do: "Open", "Stop", "Snapshot", "Install app".
-- Banned: "seamless", "unlock", "supercharge", "successfully", exclamation marks in system copy.
+- Plain, warm and short. The greeting changes with the hour ("Up late", "Good morning"), but every status line states a fact.
+- Name things by what people do: "Open", "Shut down", "Install app", "Add to container".
+- Errors say what happened and how to fix it. They never apologise and never say "something went wrong".
+- Banned: "seamless", "unlock", "supercharge", "successfully", and exclamation marks in system copy.
 
-## Explicit Never-Do
-- No colors outside `canon.json` (`allowed_colors`) without adding them on purpose and logging it here.
-- No green/yellow/blue status colors. Status is shape plus `ink`/`steel`, with `alert` only for failures.
-- No gradients, glows, neon, or decorative blobs.
-- No identical stat-card bento grids with sparklines as the home screen.
-- No white text on orange.
+## Never do
+- Add colors outside `canon.json` without logging them here.
+- Use green, yellow or blue status colors.
+- Use white text on orange.
+- Use neon glows, purple-blue gradients or decorative blobs. The beam and the insight glow are the only light effects.
+- Use brand logos of third-party apps. App icons are Lucide glyphs on a shared tile.
 
 ## Change Log
 - 2026-12-01: Initialized `CANON.md` and `canon.json`.
-- 2026-12-01: Set minimalist palette (70/20/10) with a Proxmox-orange accent, after the user rejected the warm gouache palette as too colorful. Replaces the earlier warm-stone tokens.
+- 2026-12-01: Set a minimalist 70/20/10 palette with a Proxmox-orange accent, after the warm gouache palette was rejected as too colorful.
+- 2026-12-02: Switched to the approved dark metal direction from the prototype: flake metal cards, grained beam, orange micro-grid insight card and the Quiet/Performance switch. Added `#0B0B0C`, `#8B8E94`, `#F59A45` and `#E2551B`. Light theme kept as a planned palette. The product name is now a placeholder ("Homelab").
