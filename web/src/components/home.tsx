@@ -6,7 +6,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { ChevronLeft, ChevronRight, GripVertical, Pencil, Plus, RotateCcw, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { api, errText } from "@/client/api";
 import { useLive } from "@/client/store";
 import { duration, greeting } from "@/lib/format";
@@ -77,7 +77,7 @@ function Widget({ it, editing, index, count, onSize, onMove, onRemove }: { it: W
   const caps = useLive((s) => s.overview?.capabilities);
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: it.id, disabled: !editing });
   const unsupported = !!def.needs && caps && !caps[def.needs];
-  const style = { transform: CSS.Translate.toString(transform), transition };
+  const style = { transform: CSS.Translate.toString(transform), transition, "--i": index } as CSSProperties;
   const Body = def.Body;
   const cls = `w ${it.size}${def.metal && !unsupported ? " metal" : ""}${def.bare && !unsupported ? " bare" : ""}${isDragging ? " lift" : ""}${unsupported ? " unsupported" : ""}`;
   if (unsupported && !editing) return null;

@@ -1,7 +1,7 @@
 "use client";
 
 import { create } from "zustand";
-import type { Guest, GuestAction, Overview, Profile, Status } from "@/lib/types";
+import type { Guest, GuestAction, Overview, Profile, RrdPoint, Status } from "@/lib/types";
 import { api, errHint, errText } from "./api";
 
 export interface Toast {
@@ -48,6 +48,33 @@ interface LiveState {
 }
 
 let toastId = 0;
+let seeding = false;
+
+/** Fill the sparklines from the last minutes of node history, so they aren't empty on first load. */
+async function seedHistory(nodes: { name: string; cores: number }[]) {
+  if (!nodes.length) return;
+  seeding = true;
+  try {
+    const runs = await Promise.all(nodes.map((n) => api<RrdPoint[]>(`/api/history?node=${encodeURIComponent(n.name)}&tf=hour`).then((p) => p.filter((x) => Number.isFinite(x.cpu)).slice(-24))));
+    const len = Math.min(...runs.map((r) => r.length));
+    if (len < 2) return;
+    const cores = nodes.reduce((s, n) => s + n.cores, 0) || 1;
+    const cpu: number[] = [];
+    const inH: number[] = [];
+    const outH: number[] = [];
+    for (let i = 0; i < len; i++) {
+      const at = runs.map((r) => r[r.length - len + i]);
+      cpu.push(at.reduce((s, p, k) => s + p.cpu * nodes[k].cores, 0) / cores);
+      inH.push(at.reduce((s, p) => s + (p.netIn || 0), 0));
+      outH.push(at.reduce((s, p) => s + (p.netOut || 0), 0));
+    }
+    useLive.setState((s) => ({ cpuHist: [...cpu, ...s.cpuHist].slice(-KEEP), netInHist: [...inH, ...s.netInHist].slice(-KEEP), netOutHist: [...outH, ...s.netOutHist].slice(-KEEP) }));
+  } catch {
+    /* the sparklines fill from live polls instead */
+  } finally {
+    seeding = false;
+  }
+}
 
 export const useLive = create<LiveState>((set, get) => ({
   status: null,
@@ -75,6 +102,7 @@ export const useLive = create<LiveState>((set, get) => ({
       const netIn = online.reduce((s, n) => s + n.netIn, 0);
       const netOut = online.reduce((s, n) => s + n.netOut, 0);
       const pend = get().profilePending;
+      if (!get().cpuHist.length && !seeding) void seedHistory(online.map((n) => ({ name: n.name, cores: n.cores })));
       set((s) => ({
         overview: ov,
         error: null,

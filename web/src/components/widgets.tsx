@@ -51,6 +51,9 @@ export interface WidgetDef {
 
 /* ---------- small pieces ---------- */
 
+/** Samples a wide sparkline shows. */
+const KEEP_W = 60;
+
 function sparkPath(arr: number[], max: number, w: number, h: number) {
   if (arr.length < 2) return "";
   return arr.map((v, i) => `${i ? "L" : "M"}${((i / (arr.length - 1)) * w).toFixed(1)} ${(h - 2 - (Math.min(v, max) / (max || 1)) * (h - 4)).toFixed(1)}`).join(" ");
@@ -92,7 +95,7 @@ const useOv = () => useLive((s) => s.overview);
 
 /* ---------- host gauges ---------- */
 
-function CpuW() {
+function CpuW({ size }: { size: WidgetSize }) {
   const ov = useOv();
   const hist = useLive((s) => s.cpuHist);
   if (!ov) return <Skeleton />;
@@ -108,9 +111,15 @@ function CpuW() {
       <div className="sub">
         {ghz !== undefined ? `${pct(load)} load across ${cores} cores` : `load across ${cores} cores on ${nodes.length === 1 ? nodes[0].name : `${nodes.length} nodes`}`}
       </div>
-      <svg className="spark" viewBox="0 0 80 24" preserveAspectRatio="none" aria-hidden="true">
-        <path d={sparkPath(hist.slice(-30), Math.max(0.3, ...hist.slice(-30)), 80, 24)} />
-      </svg>
+      {size === "s" ? (
+        <svg className="spark" viewBox="0 0 80 24" preserveAspectRatio="none" aria-hidden="true">
+          <path d={sparkPath(hist.slice(-30), Math.max(0.3, ...hist.slice(-30)), 80, 24)} />
+        </svg>
+      ) : (
+        <svg className="spark2 cpu" viewBox="0 0 120 36" preserveAspectRatio="none" aria-hidden="true">
+          <path className="s-ink" d={sparkPath(hist.slice(-KEEP_W), Math.max(0.3, ...hist.slice(-KEEP_W)), 120, 36)} />
+        </svg>
+      )}
     </>
   );
 }
