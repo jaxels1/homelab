@@ -1,0 +1,75 @@
+// End-to-end smoke test against the demo lab. Never point this at a real host: it installs and starts things.
+// Usage: node scripts/flow.mjs [baseUrl]
+import { chromium } from "@playwright/test";
+
+const base = process.argv[2] ?? "http://localhost:3100";
+const status = await fetch(base + "/api/status").then((r) => r.json());
+if (status.mode !== "demo") {
+  console.error(`Refusing to run: ${base} is connected to a real host (mode ${status.mode}).`);
+  process.exit(2);
+}
+
+const browser = await chromium.launch({ channel: process.env.CHANNEL ?? "msedge" });
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+const problems = [];
+page.on("console", (m) => m.type() === "error" && problems.push(m.text().slice(0, 200)));
+page.on("pageerror", (e) => problems.push(e.message.slice(0, 200)));
+const step = async (name, fn) => {
+  const t = Date.now();
+  try {
+    await fn();
+    console.log(`ok   ${name} (${Date.now() - t} ms)`);
+  } catch (e) {
+    console.log(`FAIL ${name}: ${e.message.split("\n")[0]}`);
+    problems.push(`${name}: ${e.message.split("\n")[0]}`);
+  }
+};
+
+await step("install an app and watch it finish", async () => {
+  await page.goto(base + "/apps?app=filebrowser", { waitUntil: "networkidle" });
+  const sheet = page.getByRole("dialog");
+  await sheet.getByRole("textbox", { name: "Name" }).fill(`Files ${Date.now() % 1000}`);
+  await sheet.getByRole("button", { name: /^Install File Browser/ }).click();
+  await sheet.getByRole("log").waitFor();
+  await sheet.getByRole("link", { name: /^Open/ }).waitFor({ timeout: 45000 });
+});
+
+await step("switch to Performance and back", async () => {
+  await page.goto(base + "/", { waitUntil: "networkidle" });
+  await page.getByRole("radio", { name: "Performance" }).click();
+  await page.waitForFunction(() => document.documentElement.classList.contains("perf"), null, { timeout: 8000 });
+  await page.getByRole("radio", { name: "Quiet" }).click();
+  await page.waitForFunction(() => !document.documentElement.classList.contains("perf"), null, { timeout: 8000 });
+});
+
+await step("customize: remove a widget, undo, resize", async () => {
+  await page.getByRole("button", { name: "Customize" }).click();
+  const before = await page.locator(".wgrid > article").count();
+  await page.getByRole("button", { name: "Remove Backups" }).click();
+  await page.waitForFunction((n) => document.querySelectorAll(".wgrid > article").length === n - 1, before);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await page.waitForFunction((n) => document.querySelectorAll(".wgrid > article").length === n, before);
+  await page.getByRole("toolbar", { name: "CPU widget" }).getByRole("button", { name: "Medium" }).click();
+  await page.locator('article.w.m[aria-label="CPU"]').waitFor();
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+});
+
+await step("start a stopped machine from its sheet", async () => {
+  await page.goto(base + "/machines", { waitUntil: "networkidle" });
+  await page.getByRole("button", { name: /^nas-backup/ }).click();
+  const sheet = page.getByRole("dialog", { name: /nas-backup/ });
+  await sheet.getByRole("button", { name: "Start" }).click();
+  await sheet.getByText("Running", { exact: true }).waitFor({ timeout: 15000 });
+});
+
+await step("command palette finds an app to install", async () => {
+  await page.keyboard.press("Control+k");
+  await page.keyboard.type("vaultwarden");
+  await page.keyboard.press("ArrowDown");
+  await page.getByRole("option", { name: /Install Vaultwarden/ }).click();
+  await page.waitForURL(/app=vaultwarden/);
+});
+
+await browser.close();
+console.log(problems.length ? `\n${problems.length} problem(s):\n${problems.join("\n")}` : "\nAll flows passed with no console errors.");
+process.exit(problems.length ? 1 : 0);

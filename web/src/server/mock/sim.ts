@@ -27,7 +27,7 @@ import type {
 import { CATALOG_BY_ID, appUrl, type CatalogApp } from "@/lib/catalog";
 import { taskTitle } from "@/lib/tasks";
 import { badRequest, conflict, notFound } from "../errors";
-import { guestId, hostnameFrom, type Adapter } from "../adapter";
+import { guestId, type Adapter } from "../adapter";
 
 const GiB = 1024 ** 3;
 const MiB = 1024 ** 2;

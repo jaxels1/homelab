@@ -1,5 +1,5 @@
 import type { Mode } from "@/lib/types";
-import { isEnvLocked, loadConfig, publicStatus, saveConfig } from "@/server/config";
+import { demoPinned, isEnvLocked, loadConfig, publicStatus, saveConfig } from "@/server/config";
 import { HttpError, badRequest } from "@/server/errors";
 import { readJson, route } from "@/server/http";
 import { testConnection } from "@/server/index";
@@ -20,6 +20,7 @@ export const PUT = route(async (req) => {
   const b = await readJson<Body>(req);
   if (b.mode !== "demo" && b.mode !== "proxmox") throw badRequest("Mode must be demo or proxmox.");
   const cfg = await loadConfig();
+  if (demoPinned() && b.mode === "proxmox") throw new HttpError(409, "This server is pinned to the demo lab with STEROIDS_MODE=demo.", "Remove that variable and restart to connect a host.");
   if (isEnvLocked() && b.mode === "proxmox" && b.host) throw new HttpError(409, "The connection is set by environment variables on the server, so it can't be changed here.");
 
   if (b.mode === "proxmox" && !isEnvLocked()) {

@@ -41,6 +41,7 @@ const file = () => path.join(dataDir(), "config.json");
 
 /** Connection details from PVE_* environment variables. When set, they win and the UI can't change them. */
 function envConn(): ProxmoxConn | null {
+  if (demoPinned()) return null;
   const host = process.env.PVE_HOST;
   const tokenId = process.env.PVE_TOKEN_ID;
   const secret = process.env.PVE_TOKEN_SECRET;
@@ -66,10 +67,7 @@ export async function loadConfig(): Promise<StoredConfig> {
     cfg.mode = "proxmox";
     cfg.onboarded = true;
   }
-  if (process.env.STEROIDS_MODE === "demo") {
-    cfg.mode = "demo";
-    cfg.onboarded = true;
-  }
+  if (demoPinned()) cfg.mode = "demo";
   cache = { at: Date.now(), cfg };
   return cfg;
 }
@@ -88,8 +86,25 @@ export async function saveConfig(update: (cfg: StoredConfig) => void): Promise<S
   return loadConfig();
 }
 
+/** STEROIDS_MODE=demo pins the server to the demo lab and ignores any PVE_* variables. */
+export function demoPinned() {
+  return process.env.STEROIDS_MODE === "demo";
+}
+
 export function isEnvLocked() {
-  return envConn() !== null;
+  return envConn() !== null || demoPinned();
+}
+
+/** `192.168.1.10` or `pve:8006` to `https://192.168.1.10:8006`, so the browser can link to the web interface. */
+function hostOrigin(h: string): string {
+  const s = /^https?:\/\//i.test(h) ? h : `https://${h}`;
+  try {
+    const u = new URL(s);
+    if (!u.port && u.protocol === "https:") u.port = "8006";
+    return `${u.protocol}//${u.host}`;
+  } catch {
+    return h;
+  }
 }
 
 /** What the browser may know about the connection. Never includes the secret. */
@@ -97,7 +112,7 @@ export function publicStatus(cfg: StoredConfig): Status {
   return {
     mode: cfg.mode,
     onboarded: cfg.onboarded,
-    host: cfg.proxmox?.host,
+    host: cfg.proxmox?.host ? hostOrigin(cfg.proxmox.host) : undefined,
     tokenId: cfg.proxmox?.tokenId,
     hasSecret: !!cfg.proxmox?.secret,
     insecureTLS: cfg.proxmox?.insecureTLS ?? true,

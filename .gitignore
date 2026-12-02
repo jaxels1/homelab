@@ -13,3 +13,4 @@ test-results/
 playwright-report/
 screens/
 .DS_Store
+web/.data-demo/

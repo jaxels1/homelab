@@ -1,0 +1,151 @@
+"use client";
+
+import { FlaskConical, Server, Wand } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { api, errText } from "@/client/api";
+import { useLive } from "@/client/store";
+import { BRAND } from "@/lib/brand";
+import type { Prefs, Status } from "@/lib/types";
+import { ConnectionForm } from "./connection";
+import { Spinner } from "./ui";
+import { PRESETS } from "./widgets";
+
+export function Settings({ prefs }: { prefs: Prefs }) {
+  const router = useRouter();
+  const status = useLive((s) => s.status);
+  const toast = useLive((s) => s.toast);
+  const [pick, setPick] = useState<"demo" | "proxmox">(status?.mode ?? "demo");
+  const [switching, setSwitching] = useState(false);
+  const [preset, setPreset] = useState(prefs.preset);
+
+  const applied = (s: Status, msg: string) => {
+    useLive.setState({ status: s, overview: null, cpuHist: [], netInHist: [], netOutHist: [], error: null, failures: 0 });
+    useLive.getState().refresh();
+    router.refresh();
+    toast({ text: msg });
+  };
+
+  const useDemo = async () => {
+    setSwitching(true);
+    try {
+      const r = await api<{ status: Status }>("/api/connection", { method: "PUT", body: { mode: "demo" } });
+      applied(r.status, "Switched to the demo lab");
+    } catch (e) {
+      toast({ text: errText(e), bad: true });
+    } finally {
+      setSwitching(false);
+    }
+  };
+
+  const resetHome = async () => {
+    try {
+      await api("/api/prefs", { method: "PUT", body: { preset, layout: null } });
+      toast({ text: `Home screen reset to ${PRESETS[preset].name}` });
+      router.refresh();
+    } catch (e) {
+      toast({ text: errText(e), bad: true });
+    }
+  };
+
+  const rerun = async () => {
+    await api("/api/prefs", { method: "PUT", body: { onboarded: false } }).catch(() => {});
+    router.push("/onboarding");
+  };
+
+  return (
+    <div className="view-in">
+      <div className="page-head">
+        <div>
+          <p className="lbl">{status?.mode === "proxmox" ? `Connected to ${status.host}` : "Using the demo lab"}</p>
+          <h1>Settings</h1>
+        </div>
+      </div>
+      <div className="setgrid">
+        <nav className="setnav" aria-label="Settings sections">
+          <a href="#connection">Connection</a>
+          <a href="#home">Home screen</a>
+          <a href="#about">About</a>
+        </nav>
+        <div className="setcol">
+          <section className="setcard card" id="connection" aria-labelledby="conn-h">
+            <header>
+              <h2 id="conn-h">Connection</h2>
+              <p>Use the built-in demo lab to look around, or connect a real Proxmox VE host with an API token.</p>
+            </header>
+            <div className="choice" role="radiogroup" aria-label="What to show">
+              <button type="button" className="opt" role="radio" aria-checked={pick === "demo"} onClick={() => setPick("demo")} disabled={status?.locked}>
+                <span className="oi">
+                  <FlaskConical size={20} strokeWidth={1.75} />
+                </span>
+                <span className="ot">
+                  <b>Demo lab</b>
+                  <small>Two simulated nodes and ten machines. Nothing real is touched.</small>
+                </span>
+              </button>
+              <button type="button" className="opt" role="radio" aria-checked={pick === "proxmox"} onClick={() => setPick("proxmox")}>
+                <span className="oi">
+                  <Server size={20} strokeWidth={1.75} />
+                </span>
+                <span className="ot">
+                  <b>Proxmox host</b>
+                  <small>{status?.host ? status.host : "Your own server, through its API."}</small>
+                </span>
+              </button>
+            </div>
+            {pick === "demo" ? (
+              status?.mode === "demo" ? (
+                <p className="sub">The demo lab is on. Its numbers move on their own, and installs finish in about twenty seconds.</p>
+              ) : (
+                <div>
+                  <button className="btn pri" type="button" onClick={useDemo} disabled={switching}>
+                    {switching && <Spinner size={14} />}Switch to the demo lab
+                  </button>
+                  <p className="sub" style={{ marginTop: 8 }}>
+                    Your saved host stays saved, so switching back takes one click.
+                  </p>
+                </div>
+              )
+            ) : (
+              <ConnectionForm status={status} onSaved={(s) => applied(s, `Connected to ${s.host}`)} saveLabel={status?.mode === "proxmox" ? "Save changes" : "Save and connect"} />
+            )}
+          </section>
+
+          <section className="setcard card" id="home" aria-labelledby="home-h">
+            <header>
+              <h2 id="home-h">Home screen</h2>
+              <p>Rearrange widgets with Customize on the home screen. Resetting replaces your layout with a starting one.</p>
+            </header>
+            <div className="presets" role="radiogroup" aria-label="Starting layout">
+              {Object.entries(PRESETS).map(([id, p]) => (
+                <button key={id} type="button" className="pre" role="radio" aria-checked={preset === id} onClick={() => setPreset(id)}>
+                  <b>{p.name}</b>
+                  <small>{p.desc}</small>
+                </button>
+              ))}
+            </div>
+            <div className="acts-row">
+              <button className="btn ghost" type="button" onClick={resetHome}>
+                Reset home screen to {PRESETS[preset].name}
+              </button>
+              <button className="btn ghost" type="button" onClick={rerun}>
+                <Wand size={14} />
+                Run setup again
+              </button>
+            </div>
+          </section>
+
+          <section className="setcard card" id="about" aria-labelledby="about-h">
+            <header>
+              <h2 id="about-h">About</h2>
+              <p>
+                {BRAND.name} is an independent dashboard {BRAND.descriptor}. It talks to the Proxmox API from its own server, so your token never reaches the browser. Proxmox is a registered trademark of Proxmox Server Solutions GmbH; this project
+                isn&apos;t affiliated with it.
+              </p>
+            </header>
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}

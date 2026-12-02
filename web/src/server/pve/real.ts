@@ -22,6 +22,7 @@ import type {
 } from "@/lib/types";
 import { CATALOG_BY_ID, appUrl, guessApp, type CatalogApp } from "@/lib/catalog";
 import { parseUpid, taskTitle } from "@/lib/tasks";
+import { BRAND } from "@/lib/brand";
 import { guestId, hostnameFrom, parseGuestId, type Adapter } from "../adapter";
 import { HttpError, badRequest, conflict, notFound, unsupported } from "../errors";
 import { loadConfig, saveConfig, type ProxmoxConn, type ShareDef } from "../config";
@@ -79,8 +80,6 @@ interface Job {
   detail: TaskDetail;
   all: string[];
 }
-
-const GiB = 1024 ** 3;
 
 function versionAtLeast(v: string, major: number, minor: number) {
   const m = /(\d+)\.(\d+)/.exec(v);
@@ -233,7 +232,10 @@ export class RealAdapter implements Adapter {
     for (const p of pools) p.atRisk = disks.some((d) => d.node === p.node && d.health === "failed");
 
     const names = new Map(guests.map((g) => [`${g.vmid}`, g.name]));
+    // Console sessions (someone has a shell or VNC open) are tasks to Proxmox but not work to a person.
+    const CONSOLE = /^(vncproxy|vncshell|termproxy|spiceproxy|spiceshell)$/;
     const tasks: Task[] = rawTasks
+      .filter((t) => !CONSOLE.test(t.type))
       .slice(0, 60)
       .map((t) => this.mapTask(t, names, guests));
 
@@ -427,7 +429,7 @@ export class RealAdapter implements Adapter {
       id,
       node: p.node,
       type: st.type,
-      target: st.id ? undefined : undefined,
+      target: st.id || undefined,
       title: taskTitle(st.type, st.id || undefined),
       user: st.user,
       start: st.starttime,
@@ -664,7 +666,7 @@ export class RealAdapter implements Adapter {
     const bridge = req.bridge || "vmbr0";
     const ipPart = req.ip ? `ip=${req.ip}${req.gateway ? `,gw=${req.gateway}` : ""}` : "ip=dhcp";
     const tags = `steroids;app-${app.id}`;
-    const description = `Installed by the homelab dashboard: ${app.name}. ${app.website}`;
+    const description = `Installed by ${BRAND.name}: ${app.name}. ${app.website}`;
     const sub = (p: number) => (t: string) => log(`  ${t}`, p);
     const version = await this.pveVersion();
 
@@ -808,5 +810,3 @@ export function realAdapter(conn: ProxmoxConn): RealAdapter {
   if (!g.__steroidsReal || g.__steroidsReal.key !== key) g.__steroidsReal = { key, a: new RealAdapter(conn) };
   return g.__steroidsReal.a;
 }
-
-export const GIB = GiB;

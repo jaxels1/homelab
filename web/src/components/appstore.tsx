@@ -1,0 +1,544 @@
+"use client";
+
+import { ChevronRight, CircleAlert, ExternalLink, Info, Search } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useMemo, useState } from "react";
+import { api, errHint, errText } from "@/client/api";
+import { Glyph } from "@/client/icons";
+import { NO_GUESTS, useLive } from "@/client/store";
+import { CATALOG, CATALOG_BY_ID, CATEGORIES, type CatalogApp, type Category, type Tier } from "@/lib/catalog";
+import { bytes, gb } from "@/lib/format";
+import type { InstallOptions, InstallRequest } from "@/lib/types";
+import { Metal } from "./chrome";
+import { LogView, useTask } from "./tasks";
+import { CopyBox, Sheet, Spinner, Switch } from "./ui";
+
+const KIND: Record<CatalogApp["kind"], string> = { oci: "Container", compose: "Container with Docker", "vm-iso": "Virtual machine" };
+const TIER: Record<Tier, string> = { light: "Light", standard: "Standard", heavy: "Heavy" };
+
+function AppCard({ a, installed, onOpen }: { a: CatalogApp; installed: number; onOpen: () => void }) {
+  return (
+    <button type="button" className="appcard" onClick={onOpen}>
+      <div className="top">
+        <Glyph name={a.icon} size={20} className="glyph lg" />
+        <div>
+          <b>{a.name}</b>
+          <small>{CATEGORIES.find((c) => c.id === a.category)?.name}</small>
+        </div>
+      </div>
+      <p>{a.tagline}</p>
+      <div className="bot">
+        <span className="pill line">{KIND[a.kind]}</span>
+        <span className="sp" />
+        {installed > 0 ? <span className="pill acc">Installed{installed > 1 ? ` ×${installed}` : ""}</span> : <span className="pill">{gb(a.resources.standard.memoryMB)}</span>}
+      </div>
+    </button>
+  );
+}
+
+function Installing({ task, app, onDone }: { task: string; app: CatalogApp; onDone: () => void }) {
+  const { detail, lines, fresh, error } = useTask(task);
+  const status = detail?.status ?? "running";
+  return (
+    <>
+      <div>
+        <h3>{status === "ok" ? `${app.name} is installed` : status === "error" ? "The install stopped" : `Installing ${app.name}`}</h3>
+        <p className="sub">{status === "running" ? "You can close this. The install keeps going and shows up under Activity." : detail?.title}</p>
+      </div>
+      <div className={`progress${status === "ok" ? " done" : status === "error" ? " bad" : ""}`}>
+        <i style={{ width: `${(status === "ok" ? 1 : (detail?.progress ?? 0.04)) * 100}%` }} />
+      </div>
+      {error && <p className="err">{error}</p>}
+      <LogView lines={lines} fresh={fresh} tall />
+      {status === "ok" && (
+        <div className="donebox">
+          <b>Ready.</b>
+          {detail?.result?.finishCommand && (
+            <>
+              <span className="sub" style={{ margin: 0 }}>
+                Run this once in the Proxmox shell to start the app inside its container:
+              </span>
+              <CopyBox text={detail.result.finishCommand} />
+            </>
+          )}
+          {detail?.result?.consoleUrl && (
+            <a className="btn ghost sm" href={detail.result.consoleUrl} target="_blank" rel="noreferrer" style={{ alignSelf: "flex-start" }}>
+              Open the installer console <ExternalLink size={13} />
+            </a>
+          )}
+          <div className="acts-row">
+            {detail?.result?.url && (
+              <a className="btn pri sm" href={detail.result.url} target="_blank" rel="noreferrer">
+                Open {app.name} <ExternalLink size={13} />
+              </a>
+            )}
+            <button className="btn ghost sm" type="button" onClick={onDone}>
+              Done
+            </button>
+          </div>
+        </div>
+      )}
+      {status === "error" && (
+        <p className="note warn">
+          <CircleAlert size={15} />
+          <span>
+            <b>Nothing else was changed.</b> Fix what the log mentions and try again. A half-made container may need removing in Proxmox.
+          </span>
+        </p>
+      )}
+    </>
+  );
+}
+
+function InstallForm({ app, onStarted }: { app: CatalogApp; onStarted: (task: string) => void }) {
+  const guests = useLive((s) => s.overview?.guests) ?? NO_GUESTS;
+  const mode = useLive((s) => s.status?.mode);
+  const toast = useLive((s) => s.toast);
+  const [opts, setOpts] = useState<InstallOptions | null>(null);
+  const [loadErr, setLoadErr] = useState<string | null>(null);
+  const [tier, setTier] = useState<Tier>("standard");
+  const [name, setName] = useState(() => {
+    const taken = new Set(guests.map((g) => g.name.toLowerCase()));
+    if (!taken.has(app.name.toLowerCase())) return app.name;
+    let i = 2;
+    while (taken.has(`${app.name} ${i}`.toLowerCase())) i++;
+    return `${app.name} ${i}`;
+  });
+  const [node, setNode] = useState("");
+  const [storage, setStorage] = useState("");
+  const [adv, setAdv] = useState(false);
+  const [cores, setCores] = useState(app.resources.standard.cores);
+  const [mem, setMem] = useState(app.resources.standard.memoryMB);
+  const [disk, setDisk] = useState(app.resources.standard.diskGB);
+  const [vmid, setVmid] = useState("");
+  const [bridge, setBridge] = useState("");
+  const [ip, setIp] = useState("");
+  const [gw, setGw] = useState("");
+  const [onboot, setOnboot] = useState(true);
+  const [share, setShare] = useState("");
+  const [sharePath, setSharePath] = useState(app.dataPath ?? "/data");
+  const [iso, setIso] = useState("");
+  const [isoUrl, setIsoUrl] = useState("");
+  const [err, setErr] = useState<{ m: string; h?: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    api<InstallOptions>(`/api/install?app=${app.id}`)
+      .then((o) => {
+        if (!live) return;
+        setOpts(o);
+        const n = [...o.nodes].sort((a, b) => b.memFree - a.memFree)[0];
+        if (n) setNode(n.name);
+        const st = o.storages.filter((s) => s.node === n?.name && !s.atRisk).sort((a, b) => b.free - a.free)[0] ?? o.storages.find((s) => s.node === n?.name);
+        if (st) setStorage(st.id);
+        setBridge(o.bridges[0] ?? "");
+        setIso(o.isos.find((i) => app.isoFile && i.name.includes(app.isoFile.split(/[-_.]/)[0]))?.volid ?? "");
+      })
+      .catch((e) => live && setLoadErr(errText(e)));
+    return () => {
+      live = false;
+    };
+  }, [app]);
+
+  const pick = (t: Tier) => {
+    setTier(t);
+    setCores(app.resources[t].cores);
+    setMem(app.resources[t].memoryMB);
+    setDisk(app.resources[t].diskGB);
+  };
+
+  const nodeInfo = opts?.nodes.find((n) => n.name === node);
+  const stores = opts?.storages.filter((s) => s.node === node) ?? [];
+  const st = stores.find((s) => s.id === storage);
+  const memTight = nodeInfo && mem * 1024 ** 2 > nodeInfo.memFree;
+  const diskTight = st && disk * 1024 ** 3 > st.free;
+  const isVm = app.kind === "vm-iso";
+
+  const submit = async () => {
+    setErr(null);
+    if (!name.trim()) return setErr({ m: "Give the app a name." });
+    if (!node || !storage) return setErr({ m: "Pick a machine and where to keep its data." });
+    if (isVm && !iso && !isoUrl.trim() && mode === "proxmox") return setErr({ m: "Pick an installer image, or paste a download link for one.", h: app.isoPage ? `Get it from ${app.isoPage}` : undefined });
+    const req: InstallRequest = {
+      app: app.id,
+      name: name.trim(),
+      node,
+      storage: st?.name ?? storage,
+      cores,
+      memoryMB: mem,
+      diskGB: disk,
+      onboot,
+      vmid: vmid ? Number(vmid) : undefined,
+      bridge: bridge || undefined,
+      ip: ip.trim() || undefined,
+      gateway: gw.trim() || undefined,
+      share: share && !isVm ? { id: share, path: sharePath } : undefined,
+      iso: isVm ? iso || undefined : undefined,
+      isoUrl: isVm && !iso ? isoUrl.trim() || undefined : undefined,
+    };
+    setBusy(true);
+    try {
+      const r = await api<{ task: string; guest: string }>("/api/install", { body: req });
+      toast({ text: `Installing ${req.name}`, action: { label: "Show log", run: () => useLive.getState().openActivity(r.task) } });
+      useLive.getState().refresh();
+      onStarted(r.task);
+    } catch (e) {
+      setErr({ m: errText(e), h: errHint(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (loadErr)
+    return (
+      <p className="note warn">
+        <CircleAlert size={15} />
+        <span>{loadErr}</span>
+      </p>
+    );
+  if (!opts)
+    return (
+      <p className="muted" style={{ display: "flex", gap: 8, alignItems: "center" }}>
+        <Spinner /> Checking what fits
+      </p>
+    );
+
+  return (
+    <form
+      id="install-form"
+      style={{ display: "flex", flexDirection: "column", gap: 16 }}
+      onSubmit={(e) => {
+        e.preventDefault();
+        submit();
+      }}
+    >
+      <div className="form2">
+        <label className="fld wide">
+          <span>Name</span>
+          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} required />
+        </label>
+        <label className="fld">
+          <span>Machine</span>
+          <select
+            value={node}
+            onChange={(e) => {
+              setNode(e.target.value);
+              const s = opts.storages.filter((x) => x.node === e.target.value && !x.atRisk).sort((a, b) => b.free - a.free)[0];
+              setStorage(s?.id ?? "");
+            }}
+          >
+            {opts.nodes.map((n) => (
+              <option key={n.name} value={n.name}>
+                {n.name}, {bytes(n.memFree)} memory free
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="fld">
+          <span>Keep its data on</span>
+          <select value={storage} onChange={(e) => setStorage(e.target.value)}>
+            {stores.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}, {bytes(s.free)} free{s.atRisk ? " (disk failing)" : ""}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      {st?.atRisk && (
+        <p className="note warn">
+          <CircleAlert size={15} />
+          <span>The disk behind {st.name} is reporting errors. Anything stored there could be lost.</span>
+        </p>
+      )}
+      <div className="fld">
+        <span>Size</span>
+        <div className="tiers" role="radiogroup" aria-label="Size">
+          {(Object.keys(TIER) as Tier[]).map((t) => (
+            <button key={t} type="button" className="tier" role="radio" aria-checked={tier === t} onClick={() => pick(t)}>
+              <b>{TIER[t]}</b>
+              <small>
+                {app.resources[t].cores} {app.resources[t].cores === 1 ? "core" : "cores"}, {gb(app.resources[t].memoryMB)}, {app.resources[t].diskGB} GB disk
+              </small>
+            </button>
+          ))}
+        </div>
+      </div>
+      {(memTight || diskTight) && (
+        <p className="note warn">
+          <CircleAlert size={15} />
+          <span>
+            {memTight ? `${node} has ${bytes(nodeInfo!.memFree)} of memory free, less than this size needs. ` : ""}
+            {diskTight ? `${st!.name} has ${bytes(st!.free)} free, less than the ${disk} GB disk.` : ""}
+          </span>
+        </p>
+      )}
+      {app.ports.length > 0 && (
+        <div className="fld">
+          <span>Ports it uses</span>
+          <div className="ports">
+            {app.ports.map((p) => (
+              <span key={`${p.port}${p.protocol}`} className="pill line">
+                {p.port}/{p.protocol}, {p.label}
+              </span>
+            ))}
+          </div>
+          <small>Each app gets its own address on your network, so these never clash with other apps.</small>
+        </div>
+      )}
+      {isVm && (
+        <div className="form2">
+          <label className="fld wide">
+            <span>Installer image</span>
+            <select value={iso} onChange={(e) => setIso(e.target.value)}>
+              <option value="">Download from a link</option>
+              {opts.isos.map((i) => (
+                <option key={i.volid} value={i.volid}>
+                  {i.name} on {i.node}
+                </option>
+              ))}
+            </select>
+          </label>
+          {!iso && (
+            <label className="fld wide">
+              <span>Link to the ISO</span>
+              <input className="mono" value={isoUrl} onChange={(e) => setIsoUrl(e.target.value)} placeholder="https://…/installer.iso" inputMode="url" spellCheck={false} />
+              {app.isoPage && (
+                <small>
+                  Copy the download link from{" "}
+                  <a href={app.isoPage} target="_blank" rel="noreferrer">
+                    {new URL(app.isoPage).host}
+                  </a>
+                  .
+                </small>
+              )}
+            </label>
+          )}
+        </div>
+      )}
+      <button type="button" className="advtoggle" aria-expanded={adv} aria-controls="adv" onClick={() => setAdv((v) => !v)}>
+        <ChevronRight size={15} />
+        Advanced options
+      </button>
+      {adv && (
+        <div className="adv" id="adv">
+          <div className="form3">
+            <label className="fld">
+              <span>Cores</span>
+              <input type="number" min={1} max={nodeInfo?.cores ?? 64} value={cores} onChange={(e) => setCores(Math.max(1, Number(e.target.value) || 1))} />
+            </label>
+            <label className="fld">
+              <span>Memory, MB</span>
+              <input type="number" min={128} step={128} value={mem} onChange={(e) => setMem(Math.max(128, Number(e.target.value) || 128))} />
+            </label>
+            <label className="fld">
+              <span>Disk, GB</span>
+              <input type="number" min={1} value={disk} onChange={(e) => setDisk(Math.max(1, Number(e.target.value) || 1))} />
+            </label>
+          </div>
+          <div className="form2">
+            <label className="fld">
+              <span>ID</span>
+              <input className="mono" inputMode="numeric" value={vmid} onChange={(e) => setVmid(e.target.value.replace(/\D/g, ""))} placeholder={`${opts.nextId}, the next free one`} />
+            </label>
+            <label className="fld">
+              <span>Network bridge</span>
+              <select value={bridge} onChange={(e) => setBridge(e.target.value)}>
+                {opts.bridges.map((b) => (
+                  <option key={b}>{b}</option>
+                ))}
+              </select>
+            </label>
+            {!isVm && (
+              <>
+                <label className="fld">
+                  <span>Fixed address</span>
+                  <input className="mono" value={ip} onChange={(e) => setIp(e.target.value)} placeholder="Automatic (DHCP)" spellCheck={false} />
+                  <small>Like 192.168.1.50/24. Leave empty to let your router pick.</small>
+                </label>
+                <label className="fld">
+                  <span>Gateway</span>
+                  <input className="mono" value={gw} onChange={(e) => setGw(e.target.value)} placeholder="Your router, if the address is fixed" spellCheck={false} disabled={!ip.trim()} />
+                </label>
+              </>
+            )}
+          </div>
+          {!isVm && (
+            <div className="form2">
+              <label className="fld">
+                <span>Shared folder</span>
+                <select value={share} onChange={(e) => setShare(e.target.value)}>
+                  <option value="">None</option>
+                  {opts.shares
+                    .filter((s) => s.node === node)
+                    .map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name} ({s.hostPath})
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <label className="fld">
+                <span>Mounted inside at</span>
+                <input className="mono" value={sharePath} onChange={(e) => setSharePath(e.target.value)} disabled={!share} spellCheck={false} />
+              </label>
+            </div>
+          )}
+          <div className="trow2">
+            <div className="tt2">
+              <b>Start with the host</b>
+              <small>Comes back by itself after a reboot or power cut.</small>
+            </div>
+            <Switch on={onboot} onChange={setOnboot} label="Start with the host" />
+          </div>
+        </div>
+      )}
+      {err && (
+        <p className="note warn" role="alert">
+          <CircleAlert size={15} />
+          <span>
+            <b>{err.m}</b> {err.h}
+          </span>
+        </p>
+      )}
+      <button className="btn pri" type="submit" disabled={busy} style={{ alignSelf: "flex-start" }}>
+        {busy && <Spinner size={14} />}
+        Install {app.name}
+      </button>
+    </form>
+  );
+}
+
+function AppSheet({ app, onClose }: { app: CatalogApp | null; onClose: () => void }) {
+  const [task, setTask] = useState<string | null>(null);
+  const [last, setLast] = useState(app);
+  if (app && app !== last) {
+    setLast(app);
+    setTask(null);
+  }
+  const a = app ?? last;
+  const caps = useLive((s) => s.overview?.capabilities);
+  const mode = useLive((s) => s.status?.mode);
+  return (
+    <Sheet open={!!app} onClose={onClose} wide title={a?.name ?? ""} sub={a?.tagline} icon={a && <Glyph name={a.icon} size={24} className="glyph xl" />}>
+      {a &&
+        (task ? (
+          <Installing task={task} app={a} onDone={onClose} />
+        ) : (
+          <>
+            <p className="lead" style={{ color: "var(--ink)" }}>
+              {a.description}
+            </p>
+            <div className="acts-row">
+              <span className="pill line">{KIND[a.kind]}</span>
+              <span className="pill line">{CATEGORIES.find((c) => c.id === a.category)?.name}</span>
+              <a className="pill line" href={a.website} target="_blank" rel="noreferrer" style={{ textDecoration: "none" }}>
+                Website <ExternalLink size={11} />
+              </a>
+            </div>
+            {a.note && (
+              <p className="note">
+                <Info size={15} />
+                <span>{a.note}</span>
+              </p>
+            )}
+            {mode === "proxmox" && a.kind === "oci" && caps && !caps.oci && (
+              <p className="note warn">
+                <CircleAlert size={15} />
+                <span>This app installs as an app container, which needs Proxmox VE 9.1 or newer. Update the host first.</span>
+              </p>
+            )}
+            {a.kind === "compose" && (
+              <p className="note">
+                <Info size={15} />
+                <span>Runs in a small Debian container with Docker inside. After it&apos;s created you paste one command into the Proxmox shell to finish.</span>
+              </p>
+            )}
+            <InstallForm key={a.id} app={a} onStarted={setTask} />
+          </>
+        ))}
+    </Sheet>
+  );
+}
+
+export function AppStore() {
+  const router = useRouter();
+  const params = useSearchParams();
+  const guests = useLive((s) => s.overview?.guests) ?? NO_GUESTS;
+  const [q, setQ] = useState("");
+  const [cat, setCat] = useState<Category | "all">("all");
+  const openId = params.get("app");
+  const open = openId ? CATALOG_BY_ID[openId] ?? null : null;
+  const counts = useMemo(() => {
+    const m: Record<string, number> = {};
+    for (const g of guests) if (g.app?.id) m[g.app.id] = (m[g.app.id] ?? 0) + 1;
+    return m;
+  }, [guests]);
+  const list = CATALOG.filter((a) => (cat === "all" || a.category === cat) && (!q || `${a.name} ${a.tagline} ${a.description}`.toLowerCase().includes(q.toLowerCase())));
+  const feat = CATALOG.find((a) => a.featured && !counts[a.id]) ?? CATALOG[0];
+  const setOpen = (id: string | null) => router.replace(id ? `/apps?app=${id}` : "/apps", { scroll: false });
+
+  return (
+    <div className="view-in">
+      <div className="page-head">
+        <div>
+          <p className="lbl">{CATALOG.length} apps, each in its own container or VM</p>
+          <h1>App store</h1>
+        </div>
+      </div>
+      {!q && cat === "all" && (
+        <div className="feature card">
+          <Metal />
+          <div>
+            <div className="fl1">
+              <Glyph name={feat.icon} size={26} className="glyph xl acc" />
+              <div>
+                <span className="muted" style={{ fontSize: 12.5 }}>
+                  Worth starting with
+                </span>
+                <h2>{feat.name}</h2>
+              </div>
+            </div>
+            <p>{feat.description}</p>
+          </div>
+          <button className="btn pri" type="button" onClick={() => setOpen(feat.id)}>
+            Install {feat.name}
+          </button>
+        </div>
+      )}
+      <div className="storehead">
+        <label className="search">
+          <Search size={15} />
+          <span className="vh">Search apps</span>
+          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search apps" />
+        </label>
+      </div>
+      <div className="cats" role="group" aria-label="Categories">
+        <button type="button" className="cat" aria-pressed={cat === "all"} onClick={() => setCat("all")}>
+          All <span className="n">{CATALOG.length}</span>
+        </button>
+        {CATEGORIES.map((c) => (
+          <button key={c.id} type="button" className="cat" aria-pressed={cat === c.id} onClick={() => setCat(c.id)}>
+            {c.name} <span className="n">{CATALOG.filter((a) => a.category === c.id).length}</span>
+          </button>
+        ))}
+      </div>
+      <div className="section">
+        {list.length ? (
+          <div className="storegrid">
+            {list.map((a) => (
+              <AppCard key={a.id} a={a} installed={counts[a.id] ?? 0} onOpen={() => setOpen(a.id)} />
+            ))}
+          </div>
+        ) : (
+          <div className="empty-card">
+            <b>No app matches “{q}”</b>
+            <span>Any Proxmox VM or container can still get an Open link from its details on the Machines page.</span>
+          </div>
+        )}
+      </div>
+      <AppSheet app={open} onClose={() => setOpen(null)} />
+    </div>
+  );
+}

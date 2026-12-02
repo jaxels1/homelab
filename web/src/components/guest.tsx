@@ -1,0 +1,278 @@
+"use client";
+
+import { ExternalLink, Minus, Plus, Power, RotateCw, Square, SquareTerminal } from "lucide-react";
+import { useEffect, useState } from "react";
+import { api, errHint, errText } from "@/client/api";
+import { Glyph, guestIcon } from "@/client/icons";
+import { guestKind, useLive } from "@/client/store";
+import { bytes, duration, gb, pct, plural } from "@/lib/format";
+import type { Guest, LogLine } from "@/lib/types";
+import { LogView } from "./tasks";
+import { Meter, Sheet, Spinner } from "./ui";
+
+export const STATUS_TEXT: Record<Guest["status"], string> = {
+  running: "Running",
+  stopped: "Stopped",
+  paused: "Paused",
+  starting: "Starting",
+  stopping: "Stopping",
+  installing: "Installing",
+  unknown: "Unknown",
+};
+
+export function consoleUrl(host: string | undefined, g: Guest): string | undefined {
+  if (!host) return undefined;
+  const base = host.replace(/\/+$/, "");
+  const q = g.type === "qemu" ? `console=kvm&novnc=1&vmid=${g.vmid}&vmname=${encodeURIComponent(g.name)}&node=${encodeURIComponent(g.node)}` : `console=lxc&xtermjs=1&vmid=${g.vmid}&vmname=${encodeURIComponent(g.name)}&node=${encodeURIComponent(g.node)}`;
+  return `${base}/?${q}`;
+}
+
+function Resources({ g }: { g: Guest }) {
+  const node = useLive((s) => s.overview?.nodes.find((n) => n.name === g.node));
+  const toast = useLive((s) => s.toast);
+  const maxCores = node?.cores ?? 8;
+  const maxMem = Math.max(512, Math.floor((node?.memTotal ?? 8 * 1024 ** 3) / 1024 ** 2 / 256) * 256);
+  const curMem = Math.round(g.maxmem / 1024 ** 2);
+  const [cores, setCores] = useState(g.cores);
+  const [mem, setMem] = useState(curMem);
+  const [saving, setSaving] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const dirty = cores !== g.cores || mem !== curMem;
+  const save = async () => {
+    setSaving(true);
+    setMsg(null);
+    try {
+      const r = await api<{ needsRestart: boolean }>("/api/guests/resources", { body: { id: g.id, cores, memoryMB: mem } });
+      setMsg(r.needsRestart ? `Saved. Restart ${g.name} to use the new memory.` : "Saved.");
+      toast({ text: `Resources saved for ${g.name}` });
+      useLive.getState().refresh();
+    } catch (e) {
+      setMsg(null);
+      toast({ text: errText(e), sub: errHint(e), bad: true });
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <div className="blk">
+      <h3>
+        Resources <small>Up to {maxCores} cores and {gb(maxMem)} on {g.node}</small>
+      </h3>
+      <div style={{ display: "grid", gap: 14 }}>
+        <div className="kvrow" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+          <span className="muted" style={{ fontSize: 12.5 }}>
+            CPU cores
+          </span>
+          <div className="stepper">
+            <button type="button" aria-label="One core fewer" disabled={cores <= 1} onClick={() => setCores((c) => Math.max(1, c - 1))}>
+              <Minus size={15} />
+            </button>
+            <output aria-live="polite">{cores}</output>
+            <button type="button" aria-label="One core more" disabled={cores >= maxCores} onClick={() => setCores((c) => Math.min(maxCores, c + 1))}>
+              <Plus size={15} />
+            </button>
+          </div>
+        </div>
+        <label className="fld">
+          <span>Memory</span>
+          <div className="range">
+            <input type="range" min={256} max={maxMem} step={256} value={Math.min(mem, maxMem)} onChange={(e) => setMem(Number(e.target.value))} aria-valuetext={gb(mem)} />
+            <output>{gb(mem)}</output>
+          </div>
+        </label>
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <button className="btn ghost sm" type="button" disabled={!dirty || saving} onClick={save}>
+            {saving && <Spinner size={13} />}Save resources
+          </button>
+          {dirty && !saving && (
+            <button
+              className="btn sm"
+              type="button"
+              onClick={() => {
+                setCores(g.cores);
+                setMem(curMem);
+              }}
+            >
+              Undo
+            </button>
+          )}
+          {msg && <span className="sub" style={{ margin: 0 }}>{msg}</span>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Launcher({ g }: { g: Guest }) {
+  const [url, setUrl] = useState(g.app?.url ?? "");
+  const [saving, setSaving] = useState(false);
+  const toast = useLive((s) => s.toast);
+  const save = async (v: string | null) => {
+    setSaving(true);
+    try {
+      await api("/api/guests/launcher", { body: { id: g.id, url: v } });
+      toast({ text: v ? `${g.name} now opens ${v}` : `Link removed from ${g.name}` });
+      if (!v) setUrl("");
+      useLive.getState().refresh();
+    } catch (e) {
+      toast({ text: errText(e), sub: errHint(e), bad: true });
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <div className="blk">
+      <h3>Open link</h3>
+      <form
+        style={{ display: "flex", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}
+        onSubmit={(e) => {
+          e.preventDefault();
+          save(url.trim() || null);
+        }}
+      >
+        <label className="fld" style={{ flex: 1, minWidth: 200 }}>
+          <span>Where the Open button goes</span>
+          <input className="mono" value={url} placeholder={g.ip ? `http://${g.ip}` : "http://192.168.1.20:8080"} onChange={(e) => setUrl(e.target.value)} spellCheck={false} inputMode="url" />
+        </label>
+        <button className="btn ghost sm" type="submit" disabled={saving || url.trim() === (g.app?.url ?? "")} style={{ height: 40 }}>
+          Save link
+        </button>
+      </form>
+    </div>
+  );
+}
+
+function Logs({ g }: { g: Guest }) {
+  const [state, setState] = useState<{ lines: LogLine[]; source: string } | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    api<{ lines: LogLine[]; source: string }>(`/api/guests/logs?id=${encodeURIComponent(g.id)}`)
+      .then((r) => live && setState(r))
+      .catch((e) => live && setErr(errText(e)));
+    return () => {
+      live = false;
+    };
+  }, [g.id]);
+  return (
+    <div className="blk" id="guest-logs">
+      <h3>
+        Logs {state && <small>{state.source}</small>}
+      </h3>
+      {err ? <p className="err">{err}</p> : <LogView lines={state?.lines ?? []} empty={state ? "No log lines yet." : "Loading…"} />}
+    </div>
+  );
+}
+
+export function GuestSheet() {
+  const id = useLive((s) => s.guestOpen);
+  const g = useLive((s) => (id ? s.overview?.guests.find((x) => x.id === id) : undefined));
+  const host = useLive((s) => s.status?.host);
+  const canConsole = useLive((s) => !!s.overview?.capabilities.console);
+  const busy = useLive((s) => (id ? !!s.busy[id] : false));
+  const act = useLive((s) => s.guestAction);
+  const close = () => useLive.getState().openGuest(null);
+  const [last, setLast] = useState<Guest | undefined>(g);
+  if (g && g !== last) setLast(g);
+  const show = g ?? last;
+
+  const running = show?.status === "running";
+  const transitional = show && ["starting", "stopping", "installing"].includes(show.status);
+  const cUrl = show && canConsole ? consoleUrl(host, show) : undefined;
+
+  return (
+    <Sheet
+      open={!!id && !!show}
+      onClose={close}
+      wide
+      label={show ? `${show.name} details` : "Machine details"}
+      title={show?.name ?? ""}
+      sub={show ? `${guestKind(show)} ${show.vmid} on ${show.node}` : undefined}
+      icon={show && <Glyph name={guestIcon(show)} size={22} className="glyph lg" />}
+    >
+      {show && (
+        <>
+          <div className="acts-row">
+            {show.app?.url && running && (
+              <a className="btn pri sm" href={show.app.url} target="_blank" rel="noreferrer">
+                Open <ExternalLink size={13} />
+              </a>
+            )}
+            {!running && !transitional && (
+              <button className="btn pri sm" type="button" disabled={busy} onClick={() => act(show, "start")}>
+                {busy ? <Spinner size={13} /> : <Power size={14} />}Start
+              </button>
+            )}
+            {running && (
+              <>
+                <button className="btn ghost sm" type="button" disabled={busy} onClick={() => act(show, "reboot")}>
+                  <RotateCw size={14} />
+                  Restart
+                </button>
+                <button className="btn ghost sm" type="button" disabled={busy} onClick={() => act(show, "shutdown")}>
+                  <Power size={14} />
+                  Shut down
+                </button>
+                <button className="btn danger sm" type="button" disabled={busy} onClick={() => act(show, "stop")} title="Like pulling the plug. Use when shutting down hangs.">
+                  <Square size={13} />
+                  Force stop
+                </button>
+              </>
+            )}
+            {cUrl && (
+              <a className="btn ghost sm" href={cUrl} target="_blank" rel="noreferrer">
+                <SquareTerminal size={14} />
+                Console
+              </a>
+            )}
+          </div>
+          <div className="kv">
+            <div>
+              <span>Status</span>
+              <b style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <i className={`sd ${show.status}`} />
+                {STATUS_TEXT[show.status]}
+                {show.status === "installing" && show.progress !== undefined ? `, ${pct(show.progress)}` : ""}
+              </b>
+            </div>
+            <div>
+              <span>Address</span>
+              <b className="mono">{show.ip ?? (running ? "Looking…" : "None while stopped")}</b>
+            </div>
+            <div>
+              <span>Up for</span>
+              <b>{running ? duration(show.uptime) : "Not running"}</b>
+            </div>
+            <div>
+              <span>Starts with the host</span>
+              <b>{show.onboot ? "Yes" : "No"}</b>
+            </div>
+          </div>
+          <div className="blk">
+            <h3>Usage</h3>
+            <div className="trows" style={{ marginTop: 0 }}>
+              <div className="trow">
+                <span>CPU, {plural(show.cores, "core")}</span>
+                <Meter value={show.cpu} />
+                <b>{running ? pct(show.cpu) : "–"}</b>
+              </div>
+              <div className="trow">
+                <span>Memory, {bytes(show.maxmem)}</span>
+                <Meter value={show.maxmem ? show.mem / show.maxmem : 0} />
+                <b>{running ? bytes(show.mem) : "–"}</b>
+              </div>
+              <div className="trow">
+                <span>Disk, {bytes(show.maxdisk)}</span>
+                <Meter value={show.maxdisk ? show.disk / show.maxdisk : 0} />
+                <b>{show.disk ? bytes(show.disk) : "–"}</b>
+              </div>
+            </div>
+          </div>
+          <Resources key={`${show.id}:${show.cores}:${show.maxmem}`} g={show} />
+          <Launcher key={`l:${show.id}`} g={show} />
+          <Logs key={`g:${show.id}`} g={show} />
+        </>
+      )}
+    </Sheet>
+  );
+}
