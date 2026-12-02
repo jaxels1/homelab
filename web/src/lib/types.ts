@@ -288,4 +288,5 @@ export interface WidgetItem {
 export interface Prefs {
   layout: WidgetItem[] | null;
   preset: string;
+  appearance?: import("./theme").Appearance;
 }

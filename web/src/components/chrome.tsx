@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { registerMetal } from "@/client/metal";
+import { liveAccent } from "@/lib/theme";
 
 /** Placeholder mark until the name is settled: a window of four panes with one lit. */
 export function Logo({ size = 34 }: { size?: number }) {
@@ -13,8 +14,8 @@ export function Logo({ size = 34 }: { size?: number }) {
           <stop offset="1" stopColor="#141416" />
         </linearGradient>
         <radialGradient id="lg-lit" cx="0.3" cy="0.25" r="0.9">
-          <stop offset="0" stopColor="#f59a45" />
-          <stop offset="1" stopColor="#e2551b" />
+          <stop offset="0" style={{ stopColor: "var(--accent-hi)" }} />
+          <stop offset="1" style={{ stopColor: "var(--ember)" }} />
         </radialGradient>
       </defs>
       <rect x="0.5" y="0.5" width="33" height="33" rx="10" fill="url(#lg-frame)" stroke="rgba(255,255,255,.14)" />
@@ -31,6 +32,15 @@ export function Metal() {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => (ref.current ? registerMetal(ref.current) : undefined), []);
   return <canvas ref={ref} aria-hidden="true" />;
+}
+
+/** Beam tint: steel grey, or the accent (softer when it's the everyday light, full for Performance). */
+function beamTint(warm: boolean): [number, number, number] {
+  const tinted = document.documentElement.dataset.beam === "accent";
+  if (!warm && !tinted) return [80, 80, 85];
+  const [r, g, b] = liveAccent();
+  const k = warm ? 0.62 : 0.4;
+  return [r * k, g * k, b * k];
 }
 
 function paintBeam(cv: HTMLCanvasElement, warm: boolean) {
@@ -50,7 +60,7 @@ function paintBeam(cv: HTMLCanvasElement, warm: boolean) {
   dx /= dl;
   dy /= dl;
   const hs2 = 2 * Math.pow(w * 0.24, 2);
-  const T = warm ? [150, 74, 26] : [80, 80, 85];
+  const T = beamTint(warm);
   for (let y = 0; y < h; y++) {
     const py = y - oy;
     for (let x = 0; x < w; x++) {
@@ -101,7 +111,11 @@ export function Backdrop() {
       t = window.setTimeout(paint, 150);
     };
     addEventListener("resize", onResize);
-    return () => removeEventListener("resize", onResize);
+    addEventListener("themechange", paint);
+    return () => {
+      removeEventListener("resize", onResize);
+      removeEventListener("themechange", paint);
+    };
   }, []);
   return (
     <div className="backdrop" aria-hidden="true">

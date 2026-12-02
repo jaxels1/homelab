@@ -7,6 +7,7 @@ import { api, errText } from "@/client/api";
 import { useLive } from "@/client/store";
 import { BRAND } from "@/lib/brand";
 import type { Prefs, Status } from "@/lib/types";
+import { AppearanceCard } from "./appearance";
 import { ConnectionForm } from "./connection";
 import { Spinner } from "./ui";
 import { PRESETS } from "./widgets";
@@ -65,6 +66,7 @@ export function Settings({ prefs }: { prefs: Prefs }) {
         <nav className="setnav" aria-label="Settings sections">
           <a href="#connection">Connection</a>
           <a href="#home">Home screen</a>
+          <a href="#appearance">Appearance</a>
           <a href="#about">About</a>
         </nav>
         <div className="setcol">
@@ -134,6 +136,8 @@ export function Settings({ prefs }: { prefs: Prefs }) {
               </button>
             </div>
           </section>
+
+          <AppearanceCard initial={prefs.appearance} />
 
           <section className="setcard card" id="about" aria-labelledby="about-h">
             <header>

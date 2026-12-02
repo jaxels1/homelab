@@ -1,3 +1,4 @@
+import { BEAMS, isHex, normalizeAppearance, type Appearance } from "@/lib/theme";
 import type { WidgetItem } from "@/lib/types";
 import { loadConfig, saveConfig } from "@/server/config";
 import { badRequest } from "@/server/errors";
@@ -14,7 +15,11 @@ const SIZES = new Set(["s", "m", "l"]);
 
 /** Save the home screen layout, the starting preset, or mark setup as finished. */
 export const PUT = route(async (req) => {
-  const b = await readJson<{ layout?: WidgetItem[] | null; preset?: string; onboarded?: boolean }>(req);
+  const b = await readJson<{ layout?: WidgetItem[] | null; preset?: string; onboarded?: boolean; appearance?: Partial<Appearance> }>(req);
+  if (b.appearance !== undefined) {
+    if (b.appearance.accent !== undefined && !isHex(b.appearance.accent)) throw badRequest("Pick a color as #rrggbb.");
+    if (b.appearance.beam !== undefined && !BEAMS.some((x) => x.id === b.appearance?.beam)) throw badRequest("Unknown background light.");
+  }
   if (b.layout) {
     if (!Array.isArray(b.layout) || b.layout.length > 60) throw badRequest("That layout has too many widgets.");
     for (const w of b.layout) {
@@ -27,6 +32,7 @@ export const PUT = route(async (req) => {
     if (b.layout !== undefined) c.prefs.layout = b.layout ? b.layout.map(({ id, type, size }) => ({ id, type, size })) : null;
     if (b.preset !== undefined) c.prefs.preset = b.preset;
     if (b.onboarded !== undefined) c.onboarded = !!b.onboarded;
+    if (b.appearance !== undefined) c.prefs.appearance = normalizeAppearance({ ...c.prefs.appearance, ...b.appearance });
   });
   return { ...cfg.prefs, onboarded: cfg.onboarded };
 });

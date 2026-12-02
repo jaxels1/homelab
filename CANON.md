@@ -12,6 +12,9 @@ References and what each one gives:
 
 The approved reference is `design/prototype.html`.
 
+## Accent is the user's choice
+Settings, then Appearance, lets people pick the accent from presets (Ember, the default, plus Amber, Lime, Teal, Sky, Violet and Steel) or any custom color. `web/src/lib/theme.ts` derives every warm variable from that one color: `--accent-rgb`, `--accent-hi`, `--ember`, `--on-accent`, and the soft, mid and edge tints. So CSS and canvases must use those variables and never a literal orange. Alert red is fixed and never follows the accent. The background light can be Steel, Tinted (follows the accent) or Off.
+
 ## Palette (dark, shipping)
 | Token | Value | Use |
 |---|---|---|
@@ -68,3 +71,4 @@ Status is carried by shape first: a filled dot means running, a ring means stopp
 - 2026-12-01: Initialized `CANON.md` and `canon.json`.
 - 2026-12-01: Set a minimalist 70/20/10 palette with a Proxmox-orange accent, after the warm gouache palette was rejected as too colorful.
 - 2026-12-02: Switched to the approved dark metal direction from the prototype: flake metal cards, grained beam, orange micro-grid insight card and the Quiet/Performance switch. Added `#0B0B0C`, `#8B8E94`, `#F59A45` and `#E2551B`. Light theme kept as a planned palette. The product name is now a placeholder ("Homelab").
+- 2026-12-02: The user asked for themes. The accent is now user-selectable, with seven presets and a custom color, and the background light can be Steel, Tinted or Off. Ember orange stays the default.

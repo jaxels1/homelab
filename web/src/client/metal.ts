@@ -1,5 +1,7 @@
 "use client";
 
+import { liveAccent } from "@/lib/theme";
+
 /**
  * Metallic flake paint for hero cards: per-pixel grain plus flakes that brighten when they face a soft light.
  * One light follows the pointer with a damped spring and every registered canvas repaints while it moves.
@@ -28,6 +30,14 @@ const MT = { warm: 0, warmT: 0, live: false };
 let started = false;
 let RM = false;
 let ro: ResizeObserver | null = null;
+/** Accent color normalized to its brightest channel. */
+let TINT: [number, number, number] = [1, 0.575, 0.183];
+
+function readTint() {
+  const a = liveAccent();
+  const m = Math.max(1, ...a);
+  TINT = [a[0] / m, a[1] / m, a[2] / m];
+}
 
 const lightHome = () => ({ x: innerWidth * 0.9, y: -80 });
 
@@ -88,9 +98,10 @@ function draw(cv: HTMLCanvasElement) {
     const q = y / D - ly;
     ey[y] = Math.exp((-q * q) / s2);
   }
-  const tr = 1 + warm * 0.4;
-  const tg = 1 - warm * 0.16;
-  const tb = 1.04 - warm * 0.6;
+  // Warm toward the accent: each channel scales by the accent's share of its brightest channel.
+  const tr = 1 + warm * (TINT[0] * 1.4 - 1);
+  const tg = 1 + warm * (TINT[1] * 1.4 - 1);
+  const tb = 1.04 + warm * (TINT[2] * 1.4 - 1.04);
   for (let y = 0; y < H; y++) {
     const eyy = ey[y];
     const crow = (y >> 1) * CW;
@@ -158,6 +169,11 @@ function start() {
   if (started) return;
   started = true;
   RM = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  readTint();
+  addEventListener("themechange", () => {
+    readTint();
+    if (!MT.live) drawAll();
+  });
   const o = lightHome();
   LT.x = LT.tx = o.x;
   LT.y = LT.ty = o.y;
