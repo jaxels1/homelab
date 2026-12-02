@@ -1,0 +1,98 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+/* Palette and rules live in /CANON.md (70/20/10). Do not add colors here
+   without registering them in /canon.json. Semantic shadcn names are kept
+   so shadcn components keep working. */
+@theme inline {
+  --color-background: var(--ground);
+  --color-foreground: var(--ink);
+  --color-ground: var(--ground);
+  --color-surface: var(--surface);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-steel: var(--steel);
+  --color-accent-fill: var(--accent-fill);
+  --color-accent-text: var(--accent-text);
+  --color-alert: var(--alert);
+
+  --color-card: var(--surface);
+  --color-card-foreground: var(--ink);
+  --color-popover: var(--surface);
+  --color-popover-foreground: var(--ink);
+  --color-primary: var(--accent-fill);
+  --color-primary-foreground: var(--on-accent);
+  --color-secondary: var(--ground);
+  --color-secondary-foreground: var(--ink);
+  --color-muted: var(--ground);
+  --color-muted-foreground: var(--steel);
+  --color-accent: var(--ground);
+  --color-accent-foreground: var(--ink);
+  --color-border: var(--line);
+  --color-input: var(--line);
+  --color-ring: var(--accent-fill);
+  --color-destructive: var(--alert);
+
+  --font-sans: var(--font-plex-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, monospace;
+  --font-heading: var(--font-sans);
+
+  /* 1U = 44px rhythm, half-unit 22px. */
+  --spacing-u: 44px;
+  --spacing-hu: 22px;
+
+  --radius-sm: 6px;
+  --radius-md: 12px;
+  --radius-lg: 12px;
+  --radius-xl: 20px;
+}
+
+/* Light: "Aluminium" */
+:root {
+  --radius: 12px;
+  --ground: #ECEDEE;
+  --surface: #F7F7F8;
+  --line: #DCDDDF;
+  --ink: #1D1E20;
+  --steel: #64676C;
+  --accent-fill: #D46600;
+  --accent-text: #A35000;
+  --on-accent: #1D1E20;
+  --alert: #C8372D;
+}
+
+/* Dark: "Graphite" */
+.dark {
+  --ground: #18191B;
+  --surface: #222326;
+  --line: #303236;
+  --ink: #EDEEEF;
+  --steel: #9A9DA2;
+  --accent-fill: #F08A2C;
+  --accent-text: #F08A2C;
+  --on-accent: #18191B;
+  --alert: #EC6157;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    @apply font-sans;
+    color-scheme: light;
+  }
+  html.dark {
+    color-scheme: dark;
+  }
+  body {
+    @apply bg-background text-foreground;
+    font-variant-numeric: tabular-nums;
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-ring;
+  }
+}

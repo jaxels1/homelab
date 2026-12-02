@@ -1,0 +1,16 @@
+{
+  "name": "proxmox-steroids",
+  "private": true,
+  "description": "A calm, CasaOS-style home for your Proxmox VE homelab.",
+  "license": "MIT",
+  "scripts": {
+    "postinstall": "npm --prefix web install",
+    "dev": "npm --prefix web run dev",
+    "build": "npm --prefix web run build",
+    "start": "npm --prefix web run start",
+    "typecheck": "npm --prefix web run typecheck",
+    "test": "npm --prefix web run test",
+    "lint": "npm --prefix web run lint",
+    "check": "npm --prefix web run check"
+  }
+}

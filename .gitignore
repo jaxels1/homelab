@@ -1,0 +1,15 @@
+node_modules/
+.next/
+out/
+coverage/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+# Runtime data: holds the Proxmox API token secret. Never commit it.
+web/.data/
+.data/
+test-results/
+playwright-report/
+screens/
+.DS_Store

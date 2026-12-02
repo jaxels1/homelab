@@ -1,0 +1,16 @@
+{
+  "project": "Proxmox Steroids",
+  "enforce": "warn",
+  "allowed_colors": [
+    "#ECEDEE", "#F7F7F8", "#DCDDDF", "#1D1E20", "#64676C",
+    "#D46600", "#A35000", "#C8372D",
+    "#18191B", "#222326", "#303236", "#EDEEEF", "#9A9DA2",
+    "#F08A2C", "#EC6157",
+    "#FFFFFF", "#000000"
+  ],
+  "banned_colors": [],
+  "banned_fonts": ["Comic Sans", "Comic Sans MS"],
+  "banned_patterns": [],
+  "extensions": [".css", ".scss", ".html", ".tsx", ".jsx", ".ts", ".js", ".svg"],
+  "ignore_dirs": [".git", "node_modules", ".next", "dist", "build", "out", ".venv", "venv", "__pycache__"]
+}

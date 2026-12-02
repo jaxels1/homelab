@@ -1,0 +1,1127 @@
+<title>Proxmox Steroids</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400&family=IBM+Plex+Sans:wdth,wght@85..100,300..600&display=swap">
+<style>
+/* Layout: a fixed, grained light beam behind everything. Setup = step list beside one task card. Home = icon rail + a 4-column widget grid that the viewer can rearrange. */
+:root{
+  color-scheme:dark;
+  --bg:#0B0B0C;
+  --ink:#EDEEEF;
+  --mute:#8B8E94;
+  --line:rgba(255,255,255,.075);
+  --line-2:rgba(255,255,255,.12);
+  --card-hi:rgba(30,30,33,.82);
+  --card-lo:rgba(15,15,17,.88);
+  --chip:rgba(255,255,255,.06);
+  --well:rgba(0,0,0,.24);
+  --accent:#F08A2C;
+  --accent-hi:#F59A45;
+  --accent-soft:rgba(240,138,44,.08);
+  --accent-edge:rgba(240,138,44,.7);
+  --ember:#E2551B;
+  --on-accent:#18191B;
+  --alert:#EC6157;
+  --alert-soft:rgba(236,97,87,.14);
+  --sans:'IBM Plex Sans',ui-sans-serif,system-ui,-apple-system,'Segoe UI',sans-serif;
+  --mono:'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --r-lg:18px;--r-md:12px;
+  --spring:cubic-bezier(.2,.9,.25,1.05);--spring-d:.55s;
+}
+*{box-sizing:border-box}
+html,body{background:var(--bg);color:var(--ink)}
+body{font:400 14px/1.5 var(--sans);font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
+h1,h2,h3,p{margin:0}
+h1{font-size:30px;font-weight:500;letter-spacing:-.015em;line-height:1.15;text-wrap:balance}
+h2{font-size:24px;font-weight:500;letter-spacing:-.01em;line-height:1.2;text-wrap:balance}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+input{font:inherit}
+a{color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+svg.lucide{width:1em;height:1em;flex:none}
+.mono{font-family:var(--mono);font-size:.94em}
+.backdrop{position:fixed;inset:0;z-index:0;pointer-events:none}
+.backdrop canvas{position:absolute;inset:0;width:100%;height:100%;transition:opacity 1.2s ease}
+#beamP{opacity:0}html.perf #beamP{opacity:1}
+.grain{position:absolute;inset:0;background-size:180px 180px}
+.app{position:relative;z-index:1;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:12px 20px}
+.view:not([hidden]){animation:vin .4s ease both}
+@keyframes vin{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.card{border-radius:var(--r-lg);border:1px solid var(--line);background:linear-gradient(180deg,var(--card-hi),var(--card-lo));box-shadow:inset 0 1px 0 rgba(255,255,255,.07)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:38px;padding:0 16px;border-radius:19px;font-size:13px;font-weight:500;white-space:nowrap;transition:background-color .15s,transform .1s}
+.btn:active{transform:scale(.98)}
+.btn.sm{height:30px;padding:0 12px;font-size:12px;border-radius:15px}
+.btn.pri{background:var(--accent);color:var(--on-accent);box-shadow:inset 0 1px 0 rgba(255,255,255,.3)}
+.btn.pri:hover{background:var(--accent-hi)}
+.btn.ghost{background:var(--chip);border:1px solid var(--line);color:var(--ink)}
+.btn.ghost:hover{background:rgba(255,255,255,.1)}
+.btn.light{background:var(--ink);color:var(--bg)}
+.btn[disabled]{opacity:.75;cursor:progress}
+.btn svg.lucide{font-size:15px}
+.spin,.lucide-loader-circle{animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.pill{display:inline-flex;align-items:center;height:22px;padding:0 9px;border-radius:11px;font-size:11.5px;font-weight:400;background:var(--chip);color:var(--ink);white-space:nowrap}
+.pill.acc{background:rgba(240,138,44,.14);color:var(--accent)}
+.pill.bad{background:var(--alert-soft);color:var(--alert)}
+.err{color:var(--alert);font-size:13px}
+.err.small{font-size:12px;width:100%}
+.sub{color:var(--mute);font-size:12px;margin-top:3px}
+
+/* Setup */
+.setup{max-width:1080px;margin:0 auto;display:grid;grid-template-columns:250px minmax(0,1fr);gap:28px;padding-block:24px 8px}
+.s-side{display:flex;flex-direction:column;gap:26px;position:sticky;top:calc(24px + env(safe-area-inset-top,0px));align-self:start}
+.brand{display:flex;align-items:center;gap:11px}
+.brand b{display:block;font-weight:500}
+.brand small{display:block;color:var(--mute);font-size:12px}
+.logo{width:34px;height:34px;border-radius:10px;background:var(--accent);color:var(--on-accent);display:grid;place-items:center;font-size:19px;box-shadow:inset 0 1px 0 rgba(255,255,255,.35);flex:none}
+.steps{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+.stp{display:flex;align-items:center;gap:12px;width:100%;padding:9px 10px;border-radius:12px;color:var(--mute);font-size:13px;text-align:left;cursor:default}
+.stp .n{width:24px;height:24px;border-radius:12px;border:1px solid var(--line-2);display:grid;place-items:center;font-size:12px;flex:none}
+li.cur .stp{background:var(--chip);color:var(--ink)}
+li.cur .n{border-color:var(--accent);color:var(--accent)}
+li.done .stp{color:var(--ink);cursor:pointer}
+li.done .stp:hover{background:rgba(255,255,255,.04)}
+li.done .n{background:rgba(255,255,255,.88);color:var(--bg);border-color:transparent}
+.skip{color:var(--mute);font-size:13px;text-underline-offset:3px}
+.skip:hover{color:var(--ink)}
+.s-panel{padding:30px;display:flex;flex-direction:column;min-height:560px;min-width:0}
+.step{display:flex;flex-direction:column;gap:18px;flex:1}
+.step:not([hidden]){animation:vin .35s ease both}
+.greet{color:var(--accent);font-size:13px;margin-bottom:-10px}
+.lead{color:var(--mute);max-width:62ch;margin-top:-6px}
+.s-foot{display:flex;align-items:center;gap:12px;margin-top:26px;padding-top:18px;border-top:1px solid var(--line)}
+.s-foot .err{flex:1;min-width:0}
+.hw{position:relative;overflow:hidden;border-radius:16px;border:1px solid rgba(255,255,255,.1);box-shadow:inset 0 1px 0 rgba(255,255,255,.09)}
+.hw canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.hw-in{position:relative;display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:16px 22px;padding:20px 22px}
+.hw-in span{display:block;color:var(--mute);font-size:12px}
+.hw-in b{font-weight:500}
+.form2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.form2 .wide{grid-column:1/-1}
+.form3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.fld{display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--mute);min-width:0}
+.fld input{height:40px;border-radius:10px;border:1px solid var(--line-2);background:rgba(0,0,0,.3);padding:0 12px;font-size:14px;color:var(--ink);outline:none;transition:border-color .15s,box-shadow .15s;width:100%}
+.fld input.mono{font-family:var(--mono);font-size:13px}
+.fld input:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(240,138,44,.18)}
+.fld small{color:var(--mute)}
+.choice{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.choice.col{grid-template-columns:minmax(0,1fr)}
+.opt{display:flex;align-items:center;gap:12px;padding:14px;border-radius:14px;border:1px solid var(--line-2);background:rgba(255,255,255,.03);text-align:left;transition:border-color .15s,background-color .15s}
+.opt:hover{background:rgba(255,255,255,.05)}
+.opt .oi{font-size:20px;color:var(--mute);display:grid}
+.opt .ot{flex:1;min-width:0}
+.opt b{display:block;font-weight:500}
+.opt small{display:block;color:var(--mute);font-size:12px}
+.opt .tick{font-size:16px;color:var(--accent);opacity:0;display:grid}
+.opt.on{border-color:var(--accent-edge);background:var(--accent-soft)}
+.opt.on .tick,.opt.on .oi{opacity:1;color:var(--accent)}
+.netpane{display:flex;flex-direction:column;gap:12px}
+.kvrow{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.kvrow>span{color:var(--mute);font-size:12px}
+.kv-list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding:14px;border-radius:12px;background:var(--well);border:1px solid var(--line)}
+.kv-list span{display:block;color:var(--mute);font-size:12px}
+.seg{display:inline-flex;background:var(--chip);border:1px solid var(--line);border-radius:15px;padding:2px}
+.seg button{height:26px;padding:0 12px;border-radius:13px;font-size:12px;color:var(--mute)}
+.seg button.on{background:rgba(255,255,255,.14);color:var(--ink)}
+.wifi-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.wifi-head b{font-weight:500}
+.wifi-list{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--well)}
+.net+.net{border-top:1px solid var(--line)}
+.net-row{display:flex;align-items:center;gap:12px;width:100%;padding:12px 14px;text-align:left}
+.net-row:hover{background:rgba(255,255,255,.035)}
+.ssid{flex:1;min-width:0;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.net-row small{color:var(--mute);font-size:12px}
+.net-row>svg{color:var(--mute)}
+.bars{display:inline-flex;align-items:flex-end;gap:2px;height:14px;flex:none}
+.bars i{width:3px;border-radius:1px;background:rgba(255,255,255,.18)}
+.bars i:nth-child(1){height:4px}.bars i:nth-child(2){height:7px}.bars i:nth-child(3){height:10px}.bars i:nth-child(4){height:14px}
+.bars i.on{background:var(--ink)}
+.net.conn .bars i.on{background:var(--accent)}
+.net-join{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px;padding:0 14px 14px 45px}
+.net-join .fld{flex:1;min-width:200px}
+.net-join .sub{margin:0}
+.scanning{display:flex;align-items:center;gap:10px;padding:16px;color:var(--mute)}
+.note{display:flex;gap:10px;color:var(--mute);font-size:12.5px;padding:12px 14px;border-radius:12px;background:rgba(255,255,255,.03);border:1px solid var(--line)}
+.note svg{margin-top:3px}
+.disks{display:grid;gap:8px}
+.disk{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:var(--well)}
+.disk>.di{font-size:20px;color:var(--mute);display:grid}
+.disk .dt{flex:1;min-width:0}
+.disk b{display:block;font-weight:500}
+.disk small{color:var(--mute);font-size:12px}
+.disk.warn{border-color:rgba(236,97,87,.35)}
+.disk.warn>.di{color:var(--alert)}
+.trow2{display:flex;align-items:center;gap:16px;padding:14px;border-radius:12px;border:1px solid var(--line);background:var(--well)}
+.trow2 .tt2{flex:1;min-width:0}
+.trow2 b{display:block;font-weight:500}
+.trow2 small{color:var(--mute);font-size:12px}
+.switch{width:42px;height:24px;border-radius:12px;background:rgba(255,255,255,.15);position:relative;transition:background-color .2s;flex:none}
+.switch i{position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:9px;background:var(--ink);transition:transform var(--spring-d) var(--spring),background-color .2s}
+.switch.on{background:var(--accent)}
+.switch.on i{transform:translateX(18px);background:var(--on-accent)}
+.appcat{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+.appc{display:flex;align-items:center;gap:12px;padding:12px;border-radius:14px;border:1px solid var(--line-2);background:rgba(255,255,255,.03);text-align:left;transition:border-color .15s,background-color .15s}
+.appc:hover{background:rgba(255,255,255,.05)}
+.appc .q{width:38px;height:38px;border-radius:11px;background:rgba(255,255,255,.07);display:grid;place-items:center;font-size:19px;flex:none}
+.appc .t2{flex:1;min-width:0}
+.appc b{display:block;font-weight:500}
+.appc small{display:block;color:var(--mute);font-size:12px;line-height:1.35}
+.appc .cb{width:20px;height:20px;border-radius:6px;border:1px solid rgba(255,255,255,.22);display:grid;place-items:center;font-size:13px;color:transparent;flex:none}
+.appc.on{border-color:var(--accent-edge);background:var(--accent-soft)}
+.appc.on .cb{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.sum{color:var(--mute)}
+.presets{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+.pre{display:flex;flex-direction:column;gap:6px;padding:14px;border-radius:14px;border:1px solid var(--line-2);background:rgba(255,255,255,.03);text-align:left;transition:border-color .15s,background-color .15s}
+.pre:hover{background:rgba(255,255,255,.05)}
+.pre.on{border-color:var(--accent-edge);background:var(--accent-soft)}
+.pre b{display:flex;align-items:center;gap:8px;font-weight:500}
+.pre small{color:var(--mute);font-size:12px}
+.mini{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:10px;border-radius:10px;background:rgba(0,0,0,.35);border:1px solid var(--line);margin-bottom:6px}
+.mini i{height:16px;border-radius:4px;background:rgba(255,255,255,.1)}
+.mini i.m{grid-column:span 2;height:26px}
+.mini i.l{grid-column:1/-1;height:22px}
+.mini i.mm{background:linear-gradient(135deg,rgba(255,255,255,.24),rgba(255,255,255,.06))}
+.mini i.mi{background:linear-gradient(135deg,rgba(240,138,44,.2),rgba(240,138,44,.7))}
+
+/* Home */
+.home{display:grid;grid-template-columns:56px minmax(0,1fr);gap:22px;max-width:1440px;margin:0 auto}
+.rail{position:sticky;top:calc(12px + env(safe-area-inset-top,0px));align-self:start;height:calc(100vh - 24px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));min-height:420px;display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 0;border-radius:18px;border:1px solid var(--line);background:linear-gradient(180deg,rgba(0,0,0,.2),rgba(0,0,0,.45))}
+.rail .logo{margin-bottom:12px}
+.ri{width:38px;height:38px;border-radius:11px;display:grid;place-items:center;color:var(--mute);font-size:18px;text-decoration:none}
+.ri:hover{color:var(--ink);background:rgba(255,255,255,.05)}
+.ri.on{background:linear-gradient(180deg,rgba(255,255,255,.13),rgba(255,255,255,.05));color:var(--ink);box-shadow:inset 0 1px 0 rgba(255,255,255,.1)}
+.rail .gap{flex:1}
+.main{min-width:0;padding-top:6px}
+.hd{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.crumb{color:var(--mute);white-space:nowrap}
+.crumb b{color:var(--ink);font-weight:500}
+.srch{margin-left:auto;display:flex;align-items:center;gap:8px;height:34px;padding:0 5px 0 12px;border-radius:17px;background:var(--chip);border:1px solid var(--line);color:var(--mute);font-size:12.5px;width:260px;max-width:100%;white-space:nowrap;overflow:hidden}
+.srch kbd{margin-left:auto;font:11px var(--sans);background:rgba(255,255,255,.08);border-radius:10px;padding:2px 7px;color:var(--ink)}
+.psw{position:relative;display:inline-flex;background:var(--chip);border:1px solid var(--line);border-radius:17px;padding:2px;flex:none}
+.psw .knob{position:absolute;left:0;top:2px;bottom:2px;width:56px;border-radius:15px;background:rgba(255,255,255,.15);transition:transform var(--spring-d) var(--spring),width var(--spring-d) var(--spring),background-color .25s,box-shadow .25s}
+.psw.wp .knob{background:var(--accent)}
+.psw.pend .knob{background:transparent;box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.5)}
+.psw.wp.pend .knob{box-shadow:inset 0 0 0 1.5px var(--accent)}
+.psw button{position:relative;height:28px;padding:0 12px;border-radius:15px;font-size:12px;color:var(--mute);transition:color .2s}
+.psw button.on{color:var(--ink)}
+.psw.wp:not(.pend) button.on{color:var(--on-accent);font-weight:500}
+.editbar{position:sticky;top:calc(10px + env(safe-area-inset-top,0px));z-index:30;margin-top:14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px 10px 16px;border-radius:16px;border:1px solid rgba(240,138,44,.35);background:rgba(24,22,20,.92);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
+.editbar p{flex:1;min-width:220px;color:var(--mute);font-size:12.5px}
+.editbar p b{display:block;color:var(--ink);font-weight:500;font-size:13.5px}
+.hero{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-top:24px}
+.lbl{color:var(--mute);font-size:12.5px;display:flex;align-items:center;gap:8px}
+.mode{font-size:11px;padding:1px 8px;border-radius:9px;border:1px solid var(--line)}
+html.perf .mode{color:var(--accent);border-color:rgba(240,138,44,.4)}
+.hl{font-size:32px;font-weight:500;letter-spacing:-.015em;line-height:1.15;margin-top:4px}
+.hsub{color:var(--mute);margin-top:4px}
+.hsub .al{color:var(--alert)}
+.acts{display:flex;gap:8px;flex-wrap:wrap}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;grid-auto-flow:row dense;margin-top:20px}
+.w{position:relative;min-width:0;border-radius:var(--r-lg);border:1px solid var(--line);background:linear-gradient(180deg,var(--card-hi),var(--card-lo));box-shadow:inset 0 1px 0 rgba(255,255,255,.07);padding:14px 16px;display:flex;flex-direction:column;min-height:150px}
+.w.m{grid-column:span 2}
+.w.l{grid-column:1/-1}
+.w.metal{padding:0;overflow:hidden;border-color:rgba(255,255,255,.09);box-shadow:inset 0 1px 0 rgba(255,255,255,.09)}
+.w.metal canvas{position:absolute;inset:0;width:100%;height:100%;display:block;border-radius:inherit}
+.w .in{position:relative;padding:14px 16px;display:flex;flex-direction:column;flex:1}
+.w.dash{background:rgba(0,0,0,.18);border:1px dashed rgba(255,255,255,.16);box-shadow:none}
+.wh{display:flex;align-items:center;gap:7px;color:var(--mute);font-size:12.5px}
+.wh svg{font-size:15px}
+.big{font-size:26px;font-weight:500;letter-spacing:-.01em;line-height:1.1;margin-top:auto;padding-top:16px}
+.big small{font-size:12px;color:var(--mute);font-weight:400;letter-spacing:0}
+.spark{position:absolute;right:16px;bottom:18px;width:72px;height:24px;fill:none;stroke:rgba(255,255,255,.72);stroke-width:1.5}
+.spark path,.spark2 path{vector-effect:non-scaling-stroke;fill:none}
+html.perf .spark{stroke:var(--accent)}
+.spark2{width:100%;height:46px;margin-top:12px}
+.s-ink{stroke:rgba(237,238,239,.8);stroke-width:1.5}
+.s-acc{stroke:var(--accent);stroke-width:1.5}
+.meter{height:4px;border-radius:2px;background:rgba(255,255,255,.08);margin-top:10px;overflow:hidden}
+.meter i{display:block;height:100%;border-radius:2px;background:linear-gradient(90deg,rgba(255,255,255,.38),rgba(255,255,255,.88));transition:width .6s ease}
+.meter.warnm i{background:linear-gradient(90deg,rgba(236,97,87,.4),var(--alert))}
+.only-m{display:none}
+.w.m .only-m,.w.l .only-m{display:flex}
+.mrows{flex-wrap:wrap;gap:6px 14px;margin-top:10px;color:var(--mute);font-size:12px}
+.pools{display:grid;gap:8px;margin-top:10px;font-size:12px;color:var(--mute)}
+.pools .meter{margin-top:4px}
+.chd{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.chd .big{padding-top:4px}
+.leg{display:flex;gap:10px;align-items:center;font-size:11px;color:var(--mute);flex-wrap:wrap;justify-content:flex-end}
+.leg i{display:inline-block;width:10px;height:2px;border-radius:1px;margin-right:5px;vertical-align:middle}
+.k1{background:var(--ink)}.k2{background:var(--accent)}
+.plot{position:relative;height:150px;margin-top:12px;cursor:crosshair;flex:1;min-height:130px}
+.plot svg{width:100%;height:100%;display:block;overflow:visible}
+.gl line{stroke:rgba(255,255,255,.06);stroke-dasharray:2 4;vector-effect:non-scaling-stroke}
+.l1{fill:none;stroke:var(--ink);stroke-opacity:.85;stroke-width:1.5;vector-effect:non-scaling-stroke}
+.l2{fill:none;stroke:var(--accent);stroke-width:1.8;vector-effect:non-scaling-stroke;filter:drop-shadow(0 0 4px rgba(240,138,44,.65))}
+.gd{position:absolute;top:0;bottom:0;width:1px;background:rgba(255,255,255,.18);opacity:0;pointer-events:none}
+.mk{position:absolute;width:9px;height:9px;margin:-4.5px 0 0 -4.5px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 3px rgba(240,138,44,.25);opacity:0;pointer-events:none}
+.tt{position:absolute;top:4px;transform:translateX(-50%);background:rgba(30,30,34,.95);border:1px solid var(--line);border-radius:8px;padding:5px 8px;font-size:11px;color:var(--mute);white-space:nowrap;opacity:0;pointer-events:none}
+.tt b{display:block;color:var(--ink);font-size:13px;font-weight:500}
+.plot.hov .gd,.plot.hov .mk,.plot.hov .tt{opacity:1}
+.trks{display:flex;justify-content:space-between;height:104px;margin-top:14px;padding:0 4px;flex:1;min-height:90px}
+.trk{position:relative;width:14px;height:100%;border-radius:7px;background:rgba(255,255,255,.05);overflow:hidden}
+.fl{position:absolute;left:0;right:0;bottom:0;border-radius:7px;background:linear-gradient(to top,rgba(255,255,255,.05),rgba(255,255,255,.5));transition:height var(--spring-d) var(--spring)}
+.fl.hot{background:linear-gradient(to top,rgba(226,85,27,.15),var(--alert))}
+html.perf .fl{background:linear-gradient(to top,rgba(226,85,27,.12),rgba(240,138,44,.95))}
+.tl{display:flex;justify-content:space-between;padding:0 6px;margin-top:6px;font-size:11px;color:var(--mute)}
+.w.iw{background:none;border:0;box-shadow:none;padding:0;min-height:200px}
+.ins{position:relative;overflow:hidden;flex:1;padding:14px 14px 16px;border-radius:var(--r-lg);display:flex;flex-direction:column;background:radial-gradient(110% 85% at 100% 100%,rgba(240,138,44,.62),rgba(226,85,27,.22) 42%,transparent 72%),radial-gradient(70% 55% at 0% 0%,rgba(255,255,255,.07),transparent 60%),#111113;-webkit-mask:radial-gradient(circle at calc(100% - 24px) calc(100% - 24px),transparent 27px,#000 27.6px);mask:radial-gradient(circle at calc(100% - 24px) calc(100% - 24px),transparent 27px,#000 27.6px)}
+.ins::before{content:"";position:absolute;inset:0;pointer-events:none;background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='72' height='72'><path d='M36 31v10M31 36h10' stroke='white' stroke-opacity='.5' stroke-width='1'/></svg>"),linear-gradient(rgba(255,255,255,.075) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.075) 1px,transparent 1px);background-size:72px 72px,18px 18px,18px 18px;background-position:-.5px -.5px,0 0,0 0;-webkit-mask-image:radial-gradient(95% 85% at 85% 85%,#000,transparent 78%);mask-image:radial-gradient(95% 85% at 85% 85%,#000,transparent 78%)}
+.ins::after{content:"";position:absolute;inset:0;pointer-events:none;opacity:.55;mix-blend-mode:overlay;background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='140' height='140'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .6 0'/></filter><rect width='140' height='140' filter='url(%23n)'/></svg>")}
+.chip{position:relative;z-index:1;align-self:flex-start;padding:7px 12px;border-radius:10px;font-size:12px;font-weight:500;border:1px solid transparent;background:linear-gradient(#141416,#141416) padding-box,linear-gradient(135deg,rgba(240,138,44,.95),rgba(255,255,255,.08) 45%,rgba(240,138,44,.55)) border-box}
+.pg{position:relative;z-index:1;display:flex;gap:5px;margin-top:auto;padding-top:22px}
+.pg i{width:12px;height:2px;border-radius:1px;background:rgba(255,255,255,.3);transition:background-color .2s,width .3s}
+.pg i.on{background:#FFFFFF;width:20px}
+.it{position:relative;z-index:1;font-size:16px;line-height:1.32;margin-top:10px;padding-right:34px;color:#F6F6F7;transition:opacity .2s;text-wrap:pretty}
+.nb{position:absolute;right:3px;bottom:3px;width:42px;height:42px;border-radius:21px;border:1px solid var(--line);background:rgba(255,255,255,.07);color:var(--ink);display:grid;place-items:center;font-size:17px}
+.nb:hover{background:rgba(255,255,255,.12)}
+.rows{display:flex;flex-direction:column;margin-top:8px}
+.row{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
+.row:first-child{border-top:0}
+.ic{width:28px;height:28px;border-radius:14px;background:var(--chip);display:grid;place-items:center;font-size:15px;flex:none}
+.ic.bad{color:var(--alert)}
+.row .tx{flex:1;min-width:0}
+.row .tx span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .tx small{color:var(--mute);font-size:11.5px}
+.row .v{font-size:12px;white-space:nowrap}
+.row .v.bad{color:var(--alert)}
+.bgrid{display:grid;grid-template-columns:repeat(7,13px);gap:4px;margin-top:14px}
+.bgrid i{width:13px;height:13px;border-radius:3px;background:rgba(255,255,255,.07)}
+.bgrid i.ok{background:linear-gradient(180deg,rgba(255,255,255,.9),rgba(255,255,255,.62))}
+.bgrid i.bad{background:var(--alert)}
+.trows{display:grid;gap:9px;margin-top:12px}
+.trow{display:grid;grid-template-columns:minmax(0,1fr) 60px 46px;align-items:center;gap:8px;font-size:12px;color:var(--mute)}
+.trow .meter{margin:0}
+.trow b{color:var(--ink);font-weight:500;text-align:right}
+.drow{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--line)}
+.drow:first-child{border-top:0}
+.drow .dt{flex:1;min-width:0}
+.drow b{display:block;font-weight:500;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.drow small{color:var(--mute);font-size:11.5px}
+.sd{width:8px;height:8px;border-radius:50%;flex:none}
+.sd.run{background:var(--ink)}
+.sd.stop{border:1.5px solid var(--mute)}
+.sd.strt{border:1.5px solid var(--ink);background:linear-gradient(90deg,var(--ink) 50%,transparent 50%)}
+.sd.bad{background:var(--alert)}
+.ah{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.apps{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px;margin-top:12px}
+.t{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:12px;background:rgba(255,255,255,.035);border:1px solid var(--line);text-align:left;min-width:0;transition:background-color .15s}
+.t:hover{background:rgba(255,255,255,.07)}
+.t .q{width:30px;height:30px;border-radius:9px;background:rgba(255,255,255,.07);display:grid;place-items:center;font-size:16px;flex:none}
+.t .nm{flex:1;min-width:0;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.t .nm small{display:block;color:var(--mute);font-size:11.5px}
+.addn{display:flex;flex-direction:column;justify-content:space-between;gap:12px;flex:1;color:var(--mute);font-size:12.5px}
+.addn .ai{width:28px;height:28px;border-radius:14px;background:rgba(255,255,255,.07);display:grid;place-items:center;color:var(--ink);font-size:15px}
+.addn .btn{align-self:flex-start}
+.tools{position:absolute;top:8px;right:8px;z-index:4;display:none;align-items:center;gap:2px;padding:3px;border-radius:11px;background:rgba(16,16,18,.94);border:1px solid rgba(255,255,255,.12);box-shadow:0 6px 18px -6px rgba(0,0,0,.6)}
+.editing .tools{display:flex}
+.editing .w{outline:1px dashed rgba(255,255,255,.22);outline-offset:4px}
+.tbtn{height:26px;min-width:26px;padding:0 6px;border-radius:8px;display:grid;place-items:center;color:var(--mute);font-size:14px}
+.tbtn:hover{background:rgba(255,255,255,.08);color:var(--ink)}
+.tbtn.grip{cursor:grab;touch-action:none}
+.szs{display:flex;gap:1px;padding:0 3px;margin:0 2px;border-left:1px solid var(--line);border-right:1px solid var(--line)}
+.sz{font-size:11px;font-weight:500}
+.sz.on{background:rgba(255,255,255,.14);color:var(--ink)}
+.w.lift{z-index:25;cursor:grabbing;box-shadow:0 24px 48px -16px rgba(0,0,0,.85),inset 0 1px 0 rgba(255,255,255,.1);outline-color:var(--accent-edge)}
+.w.out{opacity:0;transform:scale(.96);transition:opacity .17s,transform .17s}
+.scrim{position:fixed;inset:0;z-index:40;background:rgba(0,0,0,.45);opacity:0;pointer-events:none;transition:opacity .25s}
+.scrim.on{opacity:1;pointer-events:auto}
+.sheet{position:fixed;top:0;right:0;bottom:0;width:min(390px,100%);z-index:50;display:flex;flex-direction:column;gap:14px;background:rgba(18,18,20,.97);border-left:1px solid var(--line-2);transform:translateX(104%);transition:transform var(--spring-d) var(--spring);padding:calc(18px + env(safe-area-inset-top,0px)) max(18px,env(safe-area-inset-right,0px)) calc(18px + env(safe-area-inset-bottom,0px)) 18px;overflow:auto}
+.sheet.open{transform:none}
+.sh-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.sh-head p{color:var(--mute);font-size:12.5px;margin-top:2px}
+.wlist{display:flex;flex-direction:column;gap:8px}
+.wi{display:flex;align-items:center;gap:12px;padding:12px;border-radius:14px;border:1px solid var(--line);background:rgba(255,255,255,.03)}
+.wic{width:34px;height:34px;border-radius:10px;background:rgba(255,255,255,.07);display:grid;place-items:center;font-size:17px;flex:none}
+.wi .wt{flex:1;min-width:0}
+.wi b{display:block;font-weight:500}
+.wi small{display:block;color:var(--mute);font-size:12px;line-height:1.35}
+.empty{color:var(--mute);font-size:13px;padding:12px 2px}
+.toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translate(-50%,20px);opacity:0;pointer-events:none;z-index:60;display:flex;align-items:center;gap:12px;padding:8px 8px 8px 16px;min-height:44px;border-radius:22px;background:rgba(28,28,31,.97);border:1px solid rgba(255,255,255,.12);box-shadow:0 12px 30px -10px rgba(0,0,0,.7);transition:opacity .2s,transform var(--spring-d) var(--spring);font-size:13px;max-width:calc(100% - 32px)}
+.toast span{padding-right:8px}
+.toast.on{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+.foot{max-width:1440px;margin:30px auto 0;color:var(--mute);font-size:12px;text-align:center;text-wrap:balance}
+@media (max-width:1100px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:860px){
+  .setup{grid-template-columns:minmax(0,1fr)}
+  .s-side{position:static;gap:16px}
+  .steps{grid-auto-flow:column;grid-auto-columns:max-content;overflow-x:auto}
+  .stp .lab{display:none}
+  li.cur .stp .lab{display:inline}
+  .form2,.form3,.kv-list,.choice{grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:680px){
+  .home{grid-template-columns:minmax(0,1fr)}
+  .rail{display:none}
+  .grid{grid-template-columns:minmax(0,1fr)}
+  .w,.w.m,.w.l{grid-column:auto}
+  .srch{order:3;width:100%;margin-left:0}
+  .s-panel{padding:20px}
+  .hl{font-size:26px}
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
+}
+</style>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs>
+  <linearGradient id="gL" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#EDEEEF" stop-opacity=".16"/><stop offset="1" stop-color="#EDEEEF" stop-opacity="0"/></linearGradient>
+  <linearGradient id="gP" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F08A2C" stop-opacity=".32"/><stop offset="1" stop-color="#F08A2C" stop-opacity="0"/></linearGradient>
+</defs></svg>
+
+<div class="backdrop" aria-hidden="true"><canvas id="beamQ"></canvas><canvas id="beamP"></canvas><div class="grain" id="grain"></div></div>
+
+<div class="app">
+
+<section id="v-setup" class="view setup" aria-label="First-time setup" hidden>
+  <aside class="s-side">
+    <div class="brand"><span class="logo"><i data-lucide="layers"></i></span><span><b>Proxmox Steroids</b><small>First-time setup</small></span></div>
+    <ol class="steps" id="steps">
+      <li data-i="1"><button class="stp" type="button"><span class="n">1</span><span class="lab">Welcome and account</span></button></li>
+      <li data-i="2"><button class="stp" type="button"><span class="n">2</span><span class="lab">Network</span></button></li>
+      <li data-i="3"><button class="stp" type="button"><span class="n">3</span><span class="lab">Storage and backups</span></button></li>
+      <li data-i="4"><button class="stp" type="button"><span class="n">4</span><span class="lab">Starter apps</span></button></li>
+      <li data-i="5"><button class="stp" type="button"><span class="n">5</span><span class="lab">Home screen</span></button></li>
+    </ol>
+    <a class="skip" href="#home">Skip to the home screen</a>
+  </aside>
+
+  <div class="s-panel card">
+    <div class="step" data-step="1">
+      <p class="greet" id="sgreet">Rise and shine</p>
+      <h1>Let's set up <span data-host>pve-home</span></h1>
+      <p class="lead">This is the machine we found. Check it looks right, then create the account you'll sign in with.</p>
+      <div class="hw"><canvas class="mt" aria-hidden="true"></canvas>
+        <div class="hw-in">
+          <div><span>Model</span><b>HP ProDesk 600 G4 Mini</b></div>
+          <div><span>Processor</span><b>Intel Core i5-8500T, 6 cores</b></div>
+          <div><span>Memory</span><b>32 GB DDR4</b></div>
+          <div><span>Disks</span><b>500 GB SSD, 4 TB HDD</b></div>
+          <div><span>Hypervisor</span><b>Proxmox VE 9.1</b></div>
+        </div>
+      </div>
+      <div class="form2">
+        <label class="fld"><span>Your name</span><input id="f-name" value="Sam" autocomplete="name"></label>
+        <label class="fld"><span>Username</span><input id="f-user" class="mono" value="sam" autocomplete="username" spellcheck="false"></label>
+        <label class="fld wide"><span>Password</span><input id="f-pass" type="password" value="lab-in-the-closet-26" autocomplete="new-password"><small id="pass-hint">Long enough. Passwords need at least 12 characters.</small></label>
+      </div>
+    </div>
+
+    <div class="step" data-step="2" hidden>
+      <h2>Connect <span data-host>pve-home</span> to your network</h2>
+      <p class="lead">A cable is fastest and lets every app get its own address on your network. Wi-Fi works too.</p>
+      <div class="choice" role="radiogroup" aria-label="Connection type">
+        <button class="opt on" type="button" role="radio" aria-checked="true" data-link="cable"><span class="oi"><i data-lucide="cable"></i></span><span class="ot"><b>Cable</b><small>eno1, plugged in, 1 Gbit/s</small></span><span class="tick"><i data-lucide="check"></i></span></button>
+        <button class="opt" type="button" role="radio" aria-checked="false" data-link="wifi"><span class="oi"><i data-lucide="wifi"></i></span><span class="ot"><b>Wi-Fi</b><small>Intel Wireless-AC 9560</small></span><span class="tick"><i data-lucide="check"></i></span></button>
+      </div>
+      <div id="net-cable" class="netpane">
+        <div class="kvrow"><span>Address</span><div class="seg" id="addr-mode" role="radiogroup" aria-label="Address"><button type="button" class="on" data-m="auto" role="radio" aria-checked="true">Automatic</button><button type="button" data-m="manual" role="radio" aria-checked="false">Manual</button></div></div>
+        <div id="addr-auto" class="kv-list"><div><span>IP address</span><b class="mono">192.168.1.40</b></div><div><span>Gateway</span><b class="mono">192.168.1.1</b></div><div><span>DNS</span><b class="mono">192.168.1.1</b></div></div>
+        <div id="addr-manual" class="form3" hidden>
+          <label class="fld"><span>IP address and prefix</span><input id="f-ip" class="mono" value="192.168.1.40/24" spellcheck="false"></label>
+          <label class="fld"><span>Gateway</span><input id="f-gw" class="mono" value="192.168.1.1" spellcheck="false"></label>
+          <label class="fld"><span>DNS</span><input id="f-dns" class="mono" value="1.1.1.1" spellcheck="false"></label>
+        </div>
+      </div>
+      <div id="net-wifi" class="netpane" hidden>
+        <div class="wifi-head"><b>Networks nearby</b><button class="btn ghost sm" type="button" id="rescan"><i data-lucide="refresh-cw"></i>Scan again</button></div>
+        <div id="wifi-list" class="wifi-list" aria-live="polite"></div>
+        <p class="note"><i data-lucide="info"></i><span>On Wi-Fi, apps share this machine's address and reach your network through NAT. Plug in a cable later and each app gets its own address.</span></p>
+      </div>
+      <label class="fld" style="max-width:300px"><span>Machine name</span><input id="f-host" class="mono" value="pve-home" spellcheck="false"></label>
+    </div>
+
+    <div class="step" data-step="3" hidden>
+      <h2>Choose where apps keep their data</h2>
+      <p class="lead">We checked both disks before you pick.</p>
+      <div class="disks">
+        <div class="disk"><span class="di"><i data-lucide="hard-drive"></i></span><div class="dt"><b>sda, Samsung 870 EVO 500 GB</b><small>SSD, 2% wear, holds Proxmox VE</small></div><span class="pill">Healthy</span></div>
+        <div class="disk warn"><span class="di"><i data-lucide="hard-drive"></i></span><div class="dt"><b>sdb, WD Red Plus 4 TB</b><small>HDD, 8 reallocated sectors and 2 pending. It may fail soon.</small></div><span class="pill bad">Needs attention</span></div>
+      </div>
+      <div class="choice col" role="radiogroup" aria-label="Where app data goes">
+        <button class="opt on" type="button" role="radio" aria-checked="true" data-store="ssd"><span class="oi"><i data-lucide="zap"></i></span><span class="ot"><b>On the SSD</b><small>310 GB free. Recommended until sdb is replaced.</small></span><span class="tick"><i data-lucide="check"></i></span></button>
+        <button class="opt" type="button" role="radio" aria-checked="false" data-store="hdd"><span class="oi"><i data-lucide="database"></i></span><span class="ot"><b>On the 4 TB disk</b><small>3.6 TB free. Keep a backup of anything you store here.</small></span><span class="tick"><i data-lucide="check"></i></span></button>
+      </div>
+      <div class="trow2"><div class="tt2"><b>Back up apps every night</b><small>At 02:00, keeping 14 days. Add a USB drive or network share as the destination later.</small></div><button class="switch on" type="button" id="bk" role="switch" aria-checked="true" aria-label="Back up apps every night"><i></i></button></div>
+    </div>
+
+    <div class="step" data-step="4" hidden>
+      <h2>Pick a few apps to start with</h2>
+      <p class="lead">They install in the background while you look around. You can add more from the app store any time.</p>
+      <div class="appcat" id="appcat"></div>
+      <p class="sum" id="app-sum" aria-live="polite"></p>
+    </div>
+
+    <div class="step" data-step="5" hidden>
+      <h2>Choose a starting home screen</h2>
+      <p class="lead">Every widget can be moved, resized or removed later. Use Customize on the home screen.</p>
+      <div class="presets" id="presets" role="radiogroup" aria-label="Starting layout"></div>
+    </div>
+
+    <div class="s-foot">
+      <button class="btn ghost" type="button" id="back" hidden><i data-lucide="arrow-left"></i>Back</button>
+      <p class="err" id="err" role="alert"></p>
+      <button class="btn pri" type="button" id="next">Continue</button>
+    </div>
+  </div>
+</section>
+
+<section id="v-home" class="view home" aria-label="Home screen" hidden>
+  <nav class="rail" aria-label="Sections">
+    <span class="logo"><i data-lucide="layers"></i></span>
+    <a class="ri on" href="#home" title="Home" aria-label="Home"><i data-lucide="layout-dashboard"></i></a>
+    <button class="ri" type="button" title="Machines" aria-label="Machines" data-proto="Machines isn't part of this prototype yet."><i data-lucide="server"></i></button>
+    <button class="ri" type="button" title="App store" aria-label="App store" data-proto="The app store isn't part of this prototype yet."><i data-lucide="layout-grid"></i></button>
+    <button class="ri" type="button" title="Storage" aria-label="Storage" data-proto="Storage isn't part of this prototype yet."><i data-lucide="database"></i></button>
+    <button class="ri" type="button" title="Network" aria-label="Network" data-proto="Network settings aren't part of this prototype yet."><i data-lucide="network"></i></button>
+    <button class="ri" type="button" title="Backups" aria-label="Backups" data-proto="Backups aren't part of this prototype yet."><i data-lucide="history"></i></button>
+    <span class="gap"></span>
+    <a class="ri" href="#setup" title="Run setup again" aria-label="Run setup again"><i data-lucide="wand"></i></a>
+    <button class="ri" type="button" title="Settings" aria-label="Settings" data-proto="Settings aren't part of this prototype yet."><i data-lucide="settings"></i></button>
+  </nav>
+  <div class="main">
+    <header class="hd">
+      <span class="crumb"><span id="crumb-host">pve-home</span> / <b>Home</b></span>
+      <div class="srch"><i data-lucide="search"></i>Search apps, machines or settings<kbd>Ctrl K</kbd></div>
+      <div class="psw" id="pw" role="radiogroup" aria-label="Power profile"><i class="knob" id="knob"></i><button type="button" role="radio" aria-checked="true" class="on" data-g="q">Quiet</button><button type="button" role="radio" aria-checked="false" data-g="p">Performance</button></div>
+      <button class="btn ghost sm" type="button" id="customize"><i data-lucide="pencil"></i>Customize</button>
+    </header>
+    <div class="editbar" id="editbar" hidden>
+      <p><b>Editing your home screen</b>Drag a widget by its handle, or use the arrows. Changes save as you go.</p>
+      <button class="btn pri sm" type="button" id="addw"><i data-lucide="plus"></i>Add widget</button>
+      <button class="btn ghost sm" type="button" id="resetw"><i data-lucide="rotate-ccw"></i>Reset to default</button>
+      <button class="btn light sm" type="button" id="donew">Done</button>
+    </div>
+    <div class="hero">
+      <div>
+        <p class="lbl"><span id="greet">Rise and shine</span><span class="mode" id="mode" aria-live="polite">Quiet</span></p>
+        <h3 class="hl" id="hl">6 of 8 running</h3>
+        <p class="hsub"><span class="al">sdb is reporting SMART errors.</span> HP ProDesk 600 G4 Mini, up 41 days</p>
+      </div>
+      <div class="acts">
+        <button class="btn pri sm" type="button" data-proto="The app store isn't part of this prototype yet."><i data-lucide="plus"></i>Install app</button>
+        <button class="btn ghost sm" type="button" data-proto="Snapshots aren't part of this prototype yet."><i data-lucide="camera"></i>Snapshot</button>
+        <button class="btn ghost sm" type="button" data-proto="The console isn't part of this prototype yet."><i data-lucide="terminal"></i>Console</button>
+      </div>
+    </div>
+    <div class="grid" id="grid"></div>
+  </div>
+</section>
+
+<p class="foot">Prototype for Proxmox Steroids, an independent dashboard for Proxmox VE. Every figure on these screens is example data.</p>
+</div>
+
+<div class="scrim" id="scrim"></div>
+<aside class="sheet" id="sheet" aria-label="Add a widget" aria-hidden="true">
+  <div class="sh-head"><div><h2 style="font-size:20px">Add a widget</h2><p>Widgets join the end of your home screen. Drag them where you want.</p></div><button class="tbtn" type="button" id="sheetx" aria-label="Close"><i data-lucide="x"></i></button></div>
+  <div class="wlist" id="wlist"></div>
+</aside>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+<script>
+(() => {
+'use strict';
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+const root = document.documentElement;
+const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('pxs:' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem('pxs:' + k, JSON.stringify(v)); } catch (e) {} }
+};
+const ic = n => `<i data-lucide="${n}" aria-hidden="true"></i>`;
+function icons() {
+  try {
+    if (!window.lucide) return;
+    const o = { attrs: { 'stroke-width': 1.75 } };
+    if (lucide.icons) o.icons = lucide.icons;
+    lucide.createIcons(o);
+  } catch (e) {}
+}
+const rnd = (a, b) => a + Math.random() * (b - a);
+const G = ['Rise and shine', 'Welcome back', 'Good to see you', 'Hello again', 'The lab missed you'];
+
+/* Springs: real spring curves baked into CSS linear() easing */
+function springCurve(k, c) {
+  let x = 0, v = 0, t = 0; const dt = 1 / 240, xs = [];
+  while (t < 2.5) { const a = -k * (x - 1) - c * v; v += a * dt; x += v * dt; t += dt; xs.push(x); if (Math.abs(x - 1) < .0008 && Math.abs(v) < .01) break; }
+  const n = 40, o = [];
+  for (let i = 0; i <= n; i++) o.push(+xs[Math.min(xs.length - 1, Math.round(i / n * (xs.length - 1)))].toFixed(4));
+  o[0] = 0; o[n] = 1;
+  return { ez: 'linear(' + o.join(',') + ')', dur: t.toFixed(2) + 's' };
+}
+const LIN = !!(window.CSS && CSS.supports && CSS.supports('transition-timing-function', 'linear(0, 1)'));
+const SOFT = springCurve(140, 22), SNAP = springCurve(320, 23);
+function useSpring(sp) {
+  if (RM) { root.style.setProperty('--spring', 'linear'); root.style.setProperty('--spring-d', '.01s'); return; }
+  root.style.setProperty('--spring', LIN ? sp.ez : 'cubic-bezier(.2,.9,.25,1.05)');
+  root.style.setProperty('--spring-d', sp.dur);
+}
+useSpring(SOFT);
+
+/* Backdrop: a diagonal light beam, painted small and scaled up, with a film grain tile on top */
+function paintBeam(cv, warm) {
+  const w = Math.max(1, Math.ceil(innerWidth / 4)), h = Math.max(1, Math.ceil(innerHeight / 4));
+  cv.width = w; cv.height = h;
+  const c = cv.getContext('2d'), im = c.createImageData(w, h), d = im.data;
+  const ox = w * 1.02, oy = -h * .04; let dx = -.78, dy = .63; const dl = Math.hypot(dx, dy); dx /= dl; dy /= dl;
+  const hs2 = 2 * Math.pow(w * .24, 2), T = warm ? [150, 74, 26] : [80, 80, 85];
+  for (let y = 0; y < h; y++) {
+    const py = y - oy;
+    for (let x = 0; x < w; x++) {
+      const px = x - ox, u = Math.max(0, px * dx + py * dy), v = px * dy - py * dx, sv = 18 + .42 * u;
+      let I = Math.exp(-(v * v) / (2 * sv * sv)) * Math.exp(-u / (w * .9)) * .72 + Math.exp(-(px * px + py * py) / hs2) * .55;
+      if (I > 1) I = 1;
+      const i = (y * w + x) * 4;
+      d[i] = 11 + I * T[0]; d[i + 1] = 11 + I * T[1]; d[i + 2] = 12 + I * T[2]; d[i + 3] = 255;
+    }
+  }
+  c.putImageData(im, 0, 0);
+}
+function paintGrain() {
+  const n = 180, c = document.createElement('canvas'); c.width = c.height = n;
+  const x = c.getContext('2d'), im = x.createImageData(n, n);
+  for (let i = 0; i < n * n; i++) { const v = Math.random() * 255; im.data[i * 4] = im.data[i * 4 + 1] = im.data[i * 4 + 2] = v; im.data[i * 4 + 3] = 13; }
+  x.putImageData(im, 0, 0);
+  $('#grain').style.backgroundImage = `url(${c.toDataURL()})`;
+}
+
+/* Metallic flake paint: per-pixel grain plus flakes that brighten when they face a soft light */
+const metals = new Set();
+const LT = { x: 0, y: 0, vx: 0, vy: 0, tx: 0, ty: 0 };
+const MT = { warm: 0, warmT: 0, live: false };
+const lightHome = () => ({ x: innerWidth * .9, y: -80 });
+function metalPrep(cv) {
+  const r = cv.getBoundingClientRect(), D = Math.min(window.devicePixelRatio || 1, 2);
+  const W = Math.max(1, Math.round(r.width * D)), H = Math.max(1, Math.round(r.height * D));
+  let m = cv._m; if (m && m.W === W && m.H === H) return m;
+  m = { D, W, H }; cv.width = W; cv.height = H;
+  m.ctx = cv.getContext('2d'); m.im = m.ctx.createImageData(W, H);
+  m.CW = Math.ceil(W / 2); m.CH = Math.ceil(H / 2);
+  const nc = m.CW * m.CH; m.th = new Float32Array(nc); for (let i = 0; i < nc; i++) m.th[i] = Math.random() * 6.2832;
+  m.F = new Float32Array(nc); m.B = new Float32Array(W * H); m.G = new Float32Array(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const j = y * W + x; m.B[j] = .07 + .10 * (1 - (x / W * .4 + y / H * .6)); m.G[j] = Math.random() - .5; }
+  m.ex = new Float32Array(W); m.ey = new Float32Array(H);
+  cv._m = m; return m;
+}
+function metalDraw(cv) {
+  const r = cv.getBoundingClientRect();
+  if (!r.width || r.bottom < -40 || r.top > innerHeight + 40) return;
+  const m = metalPrep(cv), { D, W, H, CW, CH, th, F, B, G: Gr, ex, ey } = m, d = m.im.data;
+  const lx = LT.x - r.left, ly = LT.y - r.top, s2 = 2 * 300 * 300, warm = MT.warm;
+  for (let cy = 0; cy < CH; cy++) { const py = (cy * 2 + 1) / D; for (let cx = 0; cx < CW; cx++) { const c = cy * CW + cx, px = (cx * 2 + 1) / D, f = .5 + .5 * Math.cos(th[c] - Math.atan2(ly - py, lx - px)); F[c] = f * f * f; } }
+  for (let x = 0; x < W; x++) { const q = x / D - lx; ex[x] = Math.exp(-q * q / s2); }
+  for (let y = 0; y < H; y++) { const q = y / D - ly; ey[y] = Math.exp(-q * q / s2); }
+  const tr = 1 + warm * .4, tg = 1 - warm * .16, tb = 1.04 - warm * .6;
+  for (let y = 0; y < H; y++) {
+    const eyy = ey[y], crow = (y >> 1) * CW;
+    for (let x = 0; x < W; x++) {
+      const sh = ex[x] * eyy, j = y * W + x, base = B[j] + Gr[j] * (.016 + .032 * sh), sp = sh * (.05 + .17 * F[crow + (x >> 1)]), i = j * 4;
+      d[i] = (base + sp * tr) * 255; d[i + 1] = (base + sp * tg) * 255; d[i + 2] = (base * 1.04 + sp * tb) * 255; d[i + 3] = 255;
+    }
+  }
+  m.ctx.putImageData(m.im, 0, 0);
+}
+function drawMetals() { metals.forEach(cv => { if (!cv.isConnected) { metals.delete(cv); return; } metalDraw(cv); }); }
+function lightLoop() {
+  let act = false; const ex = LT.tx - LT.x, ey = LT.ty - LT.y;
+  if (Math.abs(ex) + Math.abs(ey) + Math.abs(LT.vx) + Math.abs(LT.vy) > .25) { LT.vx = (LT.vx + ex * .06) * .8; LT.vy = (LT.vy + ey * .06) * .8; LT.x += LT.vx; LT.y += LT.vy; act = true; }
+  if (MT.warm !== MT.warmT) { MT.warm += (MT.warmT - MT.warm) * .07; if (Math.abs(MT.warmT - MT.warm) < .01) MT.warm = MT.warmT; act = true; }
+  drawMetals();
+  if (act) requestAnimationFrame(lightLoop); else MT.live = false;
+}
+function wakeLight() {
+  if (RM) { LT.x = LT.tx; LT.y = LT.ty; MT.warm = MT.warmT; drawMetals(); return; }
+  if (!MT.live) { MT.live = true; requestAnimationFrame(lightLoop); }
+}
+addEventListener('pointermove', e => {
+  if (RM || e.pointerType === 'touch') return;
+  const o = lightHome(); LT.tx = o.x + (e.clientX - o.x) * .3; LT.ty = o.y + (e.clientY - o.y) * .3; wakeLight();
+}, { passive: true });
+document.documentElement.addEventListener('pointerleave', () => { const o = lightHome(); LT.tx = o.x; LT.ty = o.y; wakeLight(); });
+let scrollRaf = 0;
+addEventListener('scroll', () => { if (!scrollRaf) scrollRaf = requestAnimationFrame(() => { scrollRaf = 0; if (!MT.live) drawMetals(); }); }, { passive: true });
+const metalRO = new ResizeObserver(() => { if (!MT.live) drawMetals(); });
+function registerMetals(scope) { $$('canvas.mt', scope).forEach(cv => { if (!metals.has(cv)) { metals.add(cv); metalRO.observe(cv); } }); }
+
+/* Example lab data */
+const S = {
+  perf: false, pending: false, editing: false, ins: 0, cnt: 0,
+  cores: [1.1, 1, 1.2, .9, 1.3, 1], LD: [], PW: [], DN: [], UP: [],
+  load: 21, watts: 12, mem: 24.5, tpkg: 53,
+  link: store.get('link', 'cable'), ssid: store.get('ssid', null), host: store.get('host', 'pve-home'), preset: store.get('preset', 'overview')
+};
+for (let i = 0; i < 60; i++) { S.LD.push(19 + Math.sin(i / 6) * 5 + Math.random() * 5); S.PW.push(10.6 + Math.sin(i / 7 + 1) * 1.1 + Math.random() * 1.3); }
+for (let i = 0; i < 30; i++) { S.DN.push(60 + Math.random() * 50); S.UP.push(8 + Math.random() * 10); }
+S.apps = [
+  { n: 'Pi-hole', i: 'shield-check', sub: 'LXC 101', st: 'run' },
+  { n: 'Jellyfin', i: 'film', sub: 'LXC 104', st: 'run' },
+  { n: 'Home Assistant', i: 'house', sub: 'VM 100', st: 'run' },
+  { n: 'Immich', i: 'image', sub: 'Starting', st: 'strt' },
+  { n: 'Uptime Kuma', i: 'heart-pulse', sub: 'Docker', st: 'run' },
+  { n: 'Nextcloud', i: 'cloud', sub: 'VM 102', st: 'run' },
+  { n: 'nas-backup', i: 'database', sub: 'VM 110, stopped', st: 'stop' },
+  { n: 'Router', i: 'router', sub: 'Bookmark', st: '' }
+];
+
+/* Widget registry */
+const WD = {
+  cpu: { n: 'CPU', i: 'cpu', sz: ['s', 'm'], d: 's', desc: 'Average clock speed and load across all cores.', metal: 1 },
+  memory: { n: 'Memory', i: 'memory-stick', sz: ['s', 'm'], d: 's', desc: 'How much of the 32 GB is in use, and by what.', metal: 1 },
+  storage: { n: 'Storage', i: 'database', sz: ['s', 'm'], d: 's', desc: 'Space used in each pool.', metal: 1 },
+  network: { n: 'Network', i: 'network', sz: ['s', 'm'], d: 's', desc: 'Connection type and live throughput.' },
+  power: { n: 'Power and load', i: 'plug-zap', sz: ['m', 'l'], d: 'm', desc: 'Watts at the wall and CPU load over the last hour.' },
+  cores: { n: 'Cores', i: 'gauge', sz: ['s'], d: 's', desc: 'Clock speed of each CPU core.' },
+  insight: { n: 'Lab insight', i: 'lightbulb', sz: ['s', 'm'], d: 's', desc: 'One suggestion at a time, based on what the lab is doing.' },
+  tasks: { n: 'Recent tasks', i: 'list-checks', sz: ['m', 'l'], d: 'm', desc: 'Backups, snapshots and updates as they finish.' },
+  backups: { n: 'Backups', i: 'history', sz: ['s'], d: 's', desc: 'The last 35 nights of backup results.' },
+  temps: { n: 'Temperatures', i: 'thermometer', sz: ['s'], d: 's', desc: 'CPU, disks and fan speed.' },
+  disks: { n: 'Disk health', i: 'hard-drive', sz: ['s', 'm'], d: 'm', desc: 'SMART status for every disk.' },
+  updates: { n: 'Updates', i: 'download', sz: ['s'], d: 's', desc: 'Proxmox and package updates ready to install.' },
+  pihole: { n: 'Pi-hole', i: 'shield-check', sz: ['s'], d: 's', desc: 'Ads and trackers blocked today.' },
+  ups: { n: 'UPS', i: 'battery-medium', sz: ['s'], d: 's', desc: 'Battery level and runtime at the current draw.' },
+  apps: { n: 'Apps and machines', i: 'layout-grid', sz: ['m', 'l'], d: 'l', desc: 'Everything installed, with its status.' },
+  addnode: { n: 'Add a node', i: 'plus', sz: ['s'], d: 's', desc: 'A shortcut for growing the cluster.' }
+};
+const PRESETS = {
+  overview: { n: 'Overview', desc: 'A bit of everything. Good for most labs.', w: ['cpu', 'memory', 'storage', 'network', 'power', 'cores', 'insight', 'tasks', 'backups', 'temps', 'apps'] },
+  media: { n: 'Media server', desc: 'Disks, network and your streaming apps up front.', w: ['cpu', 'storage', 'network', 'temps', 'apps', 'power', 'disks', 'insight', 'updates', 'pihole', 'ups'] },
+  minimal: { n: 'Minimal', desc: 'The essentials and your apps, nothing else.', w: ['cpu', 'memory', 'storage', 'insight', 'apps'] }
+};
+let uidN = 0;
+const uid = () => 'w' + (++uidN) + Math.random().toString(36).slice(2, 6);
+const presetLayout = p => PRESETS[p].w.map(t => ({ id: uid(), t, s: WD[t].d }));
+S.layout = (store.get('layout', null) || presetLayout(S.preset)).filter(x => WD[x.t]);
+const save = () => store.set('layout', S.layout);
+
+const insights = () => [
+  S.perf ? 'Performance adds about 15 W at the wall, roughly 11 kWh a month. Quiet is enough for everything running now.' : 'nas-backup failed three nights running because sdb is failing. Move it to the SSD, then replace the disk.',
+  'Immich transcodes pull 22 W for an hour every evening. Schedule them for 02:00, when the lab is idle.',
+  'Jellyfin averaged 4% CPU this week. Two of its four cores could go to Home Assistant.',
+  'Proxmox VE 9.1.4 is ready to install. Three guests will restart.'
+];
+const linkDesc = () => S.link === 'wifi' ? `Wi-Fi, ${S.ssid || 'Mesh-Home 5G'}` : 'Cable, 1 Gbit/s';
+const backupCells = () => { let h = ''; for (let d = 0; d < 35; d++) { const c = d >= 32 ? 'bad' : (d === 17 ? '' : 'ok'); h += `<i class="${c}" title="${d >= 32 ? 'Failed' : d === 17 ? 'Skipped' : 'Ok'}"></i>`; } return h; };
+const trow = (n, k, v, max) => `<div class="trow"><span>${n}</span><div class="meter"><i data-meter="${k}" data-max="${max}" style="width:${v / max * 100}%"></i></div><b data-k="${k}">${v} °C</b></div>`;
+const stTitle = a => ({ run: 'Running', stop: 'Stopped', strt: a.sub === 'Installing' ? 'Installing' : 'Starting' })[a.st];
+const appTile = a => `<button class="t" type="button" data-proto="Opening ${a.n} isn't part of this prototype yet."><span class="q">${ic(a.i)}</span><span class="nm">${a.n}<small>${a.sub}</small></span>${a.st ? `<i class="sd ${a.st}" title="${stTitle(a)}"></i>` : ''}</button>`;
+
+const T = {
+  cpu: () => `<canvas class="mt" aria-hidden="true"></canvas><div class="in"><div class="wh">${ic('cpu')}CPU</div><div class="big" data-k="avg">1.1 GHz</div><div class="sub"><span data-k="load">21%</span> load across 6 cores</div><svg class="spark" viewBox="0 0 80 24" preserveAspectRatio="none" aria-hidden="true"><path data-spark="load"/></svg></div>`,
+  memory: () => `<canvas class="mt" aria-hidden="true"></canvas><div class="in"><div class="wh">${ic('memory-stick')}Memory</div><div class="big"><span data-k="mem">24.5</span> GB</div><div class="sub">of 32 GB, <span data-k="memfree">7.5 GB</span> free</div><div class="meter"><i data-meter="mem" data-max="32"></i></div><div class="only-m mrows"><span>Immich 6.1 GB</span><span>Home Assistant 4.0 GB</span><span>Jellyfin 3.2 GB</span><span>Nextcloud 2.4 GB</span></div></div>`,
+  storage: () => `<canvas class="mt" aria-hidden="true"></canvas><div class="in"><div class="wh">${ic('database')}Storage</div><div class="big">2.1 TB</div><div class="sub">used of 4.5 TB in 2 pools</div><div class="only-m pools" style="display:none"></div><div class="pools"><div>local-lvm on the SSD, 38%<div class="meter"><i style="width:38%"></i></div></div><div>tank on sdb, 52%<div class="meter warnm"><i style="width:52%"></i></div></div></div></div>`,
+  network: () => `<div class="wh">${ic(S.link === 'wifi' ? 'wifi' : 'cable')}Network</div><div class="big"><span data-k="down">84</span> <small>Mbit/s down</small></div><div class="sub"><span data-k="up">12</span> Mbit/s up. ${linkDesc()}</div><svg class="spark2" viewBox="0 0 120 36" preserveAspectRatio="none" aria-hidden="true"><path data-spark="dn" class="s-ink"/><path data-spark="up" class="s-acc"/></svg>`,
+  power: () => `<div class="chd"><div><div class="wh">${ic('plug-zap')}Power at the wall</div><div class="big" data-k="watts">12 W</div></div><div class="leg"><span><i class="k1"></i>CPU load</span><span><i class="k2"></i>Power</span><span class="pill">Last hour</span></div></div><div class="plot"><svg viewBox="0 0 360 120" preserveAspectRatio="none" aria-hidden="true"><g class="gl"><line x1="0" y1="20" x2="360" y2="20"/><line x1="0" y1="50" x2="360" y2="50"/><line x1="0" y1="80" x2="360" y2="80"/><line x1="0" y1="110" x2="360" y2="110"/></g><path class="f1" fill="url(#gL)"/><path class="f2" fill="url(#gP)"/><path class="l1"/><path class="l2"/></svg><i class="gd"></i><i class="mk"></i><div class="tt"></div></div>`,
+  cores: () => `<div class="wh">${ic('gauge')}Cores</div><div class="big" data-k="avg" style="margin-top:0;padding-top:6px">1.1 GHz</div><div class="trks">${'<div class="trk"><i class="fl"></i></div>'.repeat(6)}</div><div class="tl"><span>0</span><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span></div>`,
+  insight: () => `<div class="ins"><span class="chip">Lab insight</span><div class="pg">${[0, 1, 2, 3].map(i => `<i${i === S.ins ? ' class="on"' : ''}></i>`).join('')}</div><p class="it" data-ins>${insights()[S.ins]}</p></div><button class="nb" type="button" data-act="nextins" aria-label="Next insight">${ic('arrow-up-right')}</button>`,
+  tasks: () => `<div class="wh">${ic('list-checks')}Recent tasks</div><div class="rows">
+    <div class="row"><span class="ic bad">${ic('triangle-alert')}</span><span class="tx"><span>Back up nas-backup</span><small>Failed on sdb, 02:00</small></span><span class="v bad">Error</span></div>
+    <div class="row"><span class="ic">${ic('camera')}</span><span class="tx"><span>Snapshot Home Assistant</span><small>Done, 01:12</small></span><span class="v">2.1 GB</span></div>
+    <div class="row"><span class="ic">${ic('refresh-cw')}</span><span class="tx"><span>Update Pi-hole</span><small>Done, yesterday</small></span><span class="v">v6.1</span></div>
+    <div class="row"><span class="ic">${ic('copy')}</span><span class="tx"><span>Replicate Jellyfin</span><small>Done, yesterday</small></span><span class="v">41 s</span></div></div>`,
+  backups: () => `<div class="wh">${ic('history')}Backups, 35 nights</div><div class="bgrid">${backupCells()}</div><div class="sub" style="margin-top:12px">31 ok, 3 failed, 1 skipped</div>`,
+  temps: () => `<div class="wh">${ic('thermometer')}Temperatures</div><div class="trows">${trow('CPU package', 'tpkg', 53, 95)}${trow('SSD, sda', 'tssd', 41, 70)}${trow('HDD, sdb', 'thdd', 38, 60)}</div><div class="sub" style="margin-top:12px">Fan at <span data-k="fan">1,850</span> rpm</div>`,
+  disks: () => `<div class="wh">${ic('hard-drive')}Disk health</div><div class="rows">
+    <div class="drow"><span class="sd run" title="Healthy"></span><div class="dt"><b>sda, Samsung 870 EVO</b><small>SSD, 500 GB, 2% wear</small></div><span class="pill">Healthy</span></div>
+    <div class="drow"><span class="sd bad" title="Failing"></span><div class="dt"><b>sdb, WD Red Plus</b><small>HDD, 4 TB, 8 reallocated sectors</small></div><span class="pill bad">Replace soon</span></div></div>`,
+  updates: () => `<div class="wh">${ic('download')}Updates</div><div class="big">24</div><div class="sub">Proxmox VE 9.1.4 and 23 packages. 3 guests will restart.</div><button class="btn ghost sm" type="button" style="margin-top:12px;align-self:flex-start" data-proto="Reviewing updates isn't part of this prototype yet.">Review updates</button>`,
+  pihole: () => `<div class="wh">${ic('shield-check')}Pi-hole</div><div class="big">18.4%</div><div class="sub">of 41,203 queries blocked today</div><div class="meter"><i style="width:18.4%"></i></div>`,
+  ups: () => `<div class="wh">${ic('battery-medium')}UPS</div><div class="big">100%</div><div class="sub">On mains. <span data-k="upsrt">42 min</span> of runtime at the current draw.</div><div class="meter"><i style="width:100%"></i></div>`,
+  apps: () => `<div class="ah"><div class="wh">${ic('layout-grid')}Apps and machines</div><button class="btn ghost sm" type="button" data-proto="The app store isn't part of this prototype yet.">App store</button></div><div class="apps">${S.apps.map(appTile).join('')}</div>`,
+  addnode: () => `<div class="addn"><span class="ai">${ic('plus')}</span><span>Add another machine to make a cluster. Apps can then move between them.</span><button class="btn ghost sm" type="button" data-proto="Adding a node isn't part of this prototype yet.">Add node</button></div>`
+};
+function toolsHTML(it) {
+  const d = WD[it.t], names = { s: 'Small', m: 'Medium', l: 'Large' };
+  return `<div class="tools" role="toolbar" aria-label="${d.n} widget">
+    <button class="tbtn grip" type="button" aria-label="Drag to move ${d.n}">${ic('grip-vertical')}</button>
+    ${d.sz.length > 1 ? `<span class="szs">${d.sz.map(s => `<button class="tbtn sz${s === it.s ? ' on' : ''}" type="button" data-act="size" data-s="${s}" aria-label="${names[s]}" aria-pressed="${s === it.s}">${s.toUpperCase()}</button>`).join('')}</span>` : ''}
+    <button class="tbtn" type="button" data-act="left" aria-label="Move ${d.n} earlier">${ic('chevron-left')}</button>
+    <button class="tbtn" type="button" data-act="right" aria-label="Move ${d.n} later">${ic('chevron-right')}</button>
+    <button class="tbtn" type="button" data-act="remove" aria-label="Remove ${d.n}">${ic('x')}</button></div>`;
+}
+function buildWidget(it) {
+  const d = WD[it.t], el = document.createElement('article');
+  el.className = `w ${it.s}${d.metal ? ' metal' : ''}${it.t === 'insight' ? ' iw' : ''}${it.t === 'addnode' ? ' dash' : ''}`;
+  el.dataset.id = it.id; el.dataset.t = it.t; el.setAttribute('aria-label', d.n);
+  el.innerHTML = T[it.t](it) + toolsHTML(it);
+  return el;
+}
+const grid = $('#grid');
+function renderGrid() {
+  grid.innerHTML = '';
+  S.layout.forEach(it => grid.appendChild(buildWidget(it)));
+  icons(); registerMetals(grid); updateAll(); requestAnimationFrame(drawMetals);
+}
+function syncDOM() { S.layout.forEach(it => { const el = grid.querySelector(`[data-id="${it.id}"]`); if (el) grid.appendChild(el); }); }
+function flip(mutate, skip) {
+  const before = new Map($$('.w', grid).map(e => [e, e.getBoundingClientRect()]));
+  mutate();
+  if (RM) return;
+  $$('.w', grid).forEach(e => {
+    if (e === skip) return;
+    const f = before.get(e); if (!f) return;
+    const l = e.getBoundingClientRect(), dx = f.left - l.left, dy = f.top - l.top;
+    if (Math.abs(dx) < .5 && Math.abs(dy) < .5) return;
+    e.style.transition = 'none'; e.style.transform = `translate(${dx}px,${dy}px)`;
+    e.offsetWidth;
+    e.style.transition = 'transform var(--spring-d) var(--spring)'; e.style.transform = '';
+    e.addEventListener('transitionend', () => { e.style.transition = ''; }, { once: true });
+  });
+}
+function enter(el) {
+  if (RM) return;
+  try { el.animate([{ opacity: 0, transform: 'scale(.96)' }, { opacity: 1, transform: 'none' }], { duration: 450, easing: LIN ? SNAP.ez : 'ease-out' }); } catch (e) {}
+}
+
+/* Live updates */
+const setK = (k, v) => $$(`[data-k="${k}"]`).forEach(e => { e.textContent = v; });
+const sparkPath = (arr, max, w, h) => arr.map((v, i) => `${i ? 'L' : 'M'}${(i / (arr.length - 1) * w).toFixed(1)} ${(h - 2 - Math.min(v, max) / max * (h - 4)).toFixed(1)}`).join(' ');
+const yl = v => 112 - v / 100 * 96, yp = v => 112 - v / 36 * 96;
+function smooth(P) {
+  let d = 'M' + P[0][0].toFixed(1) + ' ' + P[0][1].toFixed(1);
+  for (let i = 0; i < P.length - 1; i++) {
+    const p0 = P[i - 1] || P[i], p1 = P[i], p2 = P[i + 1], p3 = P[i + 2] || p2;
+    d += ' C' + (p1[0] + (p2[0] - p0[0]) / 6).toFixed(1) + ' ' + (p1[1] + (p2[1] - p0[1]) / 6).toFixed(1) + ' ' + (p2[0] - (p3[0] - p1[0]) / 6).toFixed(1) + ' ' + (p2[1] - (p3[1] - p1[1]) / 6).toFixed(1) + ' ' + p2[0].toFixed(1) + ' ' + p2[1].toFixed(1);
+  }
+  return d;
+}
+function renderChart(plot) {
+  const N = S.LD.length;
+  const dl = smooth(S.LD.map((v, i) => [i / (N - 1) * 360, yl(v)])), dp = smooth(S.PW.map((v, i) => [i / (N - 1) * 360, yp(v)]));
+  plot.querySelector('.l1').setAttribute('d', dl); plot.querySelector('.f1').setAttribute('d', dl + ' L360 120 L0 120 Z');
+  plot.querySelector('.l2').setAttribute('d', dp); plot.querySelector('.f2').setAttribute('d', dp + ' L360 120 L0 120 Z');
+}
+function renderCores(t) {
+  let mx = 0, hi = 0; S.cores.forEach((v, i) => { if (v > mx) { mx = v; hi = i; } });
+  t.querySelectorAll('.fl').forEach((f, i) => {
+    f.style.height = Math.max(6, (S.cores[i] - .6) / 3.6 * 100).toFixed(1) + '%';
+    f.classList.toggle('hot', !S.perf && i === hi);
+    f.parentNode.title = `Core ${i}, ${S.cores[i].toFixed(1)} GHz`;
+  });
+}
+function updateAll() {
+  const avg = S.cores.reduce((a, b) => a + b, 0) / 6;
+  setK('avg', avg.toFixed(1) + ' GHz'); setK('load', Math.round(S.load) + '%'); setK('watts', Math.round(S.watts) + ' W');
+  setK('mem', S.mem.toFixed(1)); setK('memfree', (32 - S.mem).toFixed(1) + ' GB'); setK('tpkg', Math.round(S.tpkg) + ' °C');
+  setK('down', Math.round(S.DN[S.DN.length - 1])); setK('up', Math.round(S.UP[S.UP.length - 1]));
+  setK('fan', S.perf ? '2,900' : '1,850'); setK('upsrt', Math.round(8.4 / S.watts * 60) + ' min');
+  $$('[data-meter="mem"]').forEach(e => { e.style.width = (S.mem / 32 * 100) + '%'; });
+  $$('[data-meter="tpkg"]').forEach(e => { e.style.width = (S.tpkg / 95 * 100) + '%'; });
+  $$('[data-spark="load"]').forEach(p => p.setAttribute('d', sparkPath(S.LD.slice(-24), 100, 80, 24)));
+  $$('[data-spark="dn"]').forEach(p => p.setAttribute('d', sparkPath(S.DN, 140, 120, 36)));
+  $$('[data-spark="up"]').forEach(p => p.setAttribute('d', sparkPath(S.UP, 140, 120, 36)));
+  $$('.plot', grid).forEach(renderChart); $$('.trks', grid).forEach(renderCores);
+}
+function updateIns() {
+  $$('[data-ins]').forEach(p => { p.style.opacity = 0; setTimeout(() => { p.textContent = insights()[S.ins]; p.style.opacity = 1; }, RM ? 0 : 180); });
+  $$('.w[data-t="insight"] .pg').forEach(pg => Array.from(pg.children).forEach((c, i) => c.classList.toggle('on', i === S.ins)));
+}
+function renderApps() { $$('.w[data-t="apps"] .apps').forEach(a => { a.innerHTML = S.apps.map(appTile).join(''); }); icons(); }
+function updateHero() {
+  const g = S.apps.filter(a => a.st), run = g.filter(a => a.st === 'run').length, inst = S.apps.filter(a => a.sub === 'Installing').length;
+  $('#hl').textContent = `${run} of ${g.length} running` + (inst ? `, ${inst} installing` : '');
+}
+function sample(jump) {
+  const a = S.perf ? 3.6 : .8, b = S.perf ? 4.1 : 1.5;
+  S.cores = S.cores.map(v => { const n = rnd(a, b); return jump ? n : v * .5 + n * .5; });
+  S.load = S.perf ? rnd(24, 34) : rnd(16, 26); S.watts = S.perf ? rnd(24, 30) : rnd(10, 13);
+  S.mem = rnd(24.3, 24.8); S.tpkg = S.perf ? rnd(60, 66) : rnd(50, 55);
+  const N = S.LD.length; S.LD[N - 1] = S.load; S.PW[N - 1] = S.watts;
+  if (jump) { S.LD[N - 2] = (S.LD[N - 3] + S.load) / 2; S.PW[N - 2] = (S.PW[N - 3] + S.watts) / 2; }
+  S.cnt++; if (S.cnt % 6 === 0) { S.LD.shift(); S.PW.shift(); S.LD.push(S.load); S.PW.push(S.watts); }
+  S.DN.shift(); S.DN.push(rnd(50, 120)); S.UP.shift(); S.UP.push(rnd(6, 22));
+  if (!S.pending) $('#mode').textContent = S.perf ? 'Performance' : 'Quiet';
+  updateAll();
+}
+let TICK = 0;
+
+/* Chart hover */
+document.addEventListener('pointermove', e => {
+  const plot = e.target.closest && e.target.closest('.plot'); if (!plot) return;
+  const r = plot.getBoundingClientRect(), N = S.PW.length, i = Math.max(0, Math.min(N - 1, Math.round((e.clientX - r.left) / r.width * (N - 1)))), x = i / (N - 1) * 100;
+  plot.querySelector('.gd').style.left = x + '%';
+  const mk = plot.querySelector('.mk'); mk.style.left = x + '%'; mk.style.top = (yp(S.PW[i]) / 120 * 100) + '%';
+  const tt = plot.querySelector('.tt'); tt.style.left = Math.max(12, Math.min(88, x)) + '%';
+  tt.innerHTML = `${i === N - 1 ? 'Now' : (N - 1 - i) + ' min ago'}<b>${Math.round(S.PW[i])} W</b>${Math.round(S.LD[i])}% CPU load`;
+  plot.classList.add('hov');
+});
+document.addEventListener('pointerout', e => { const p = e.target.closest && e.target.closest('.plot'); if (p && !p.contains(e.relatedTarget)) p.classList.remove('hov'); });
+
+/* Power profile */
+const pw = $('#pw'), pbt = $$('#pw button'), knob = $('#knob'); let ptmo = 0;
+function knobTo(b) { if (!b.offsetWidth) return; knob.style.width = b.offsetWidth + 'px'; knob.style.transform = `translateX(${b.offsetLeft}px)`; }
+function confirmMode(want) {
+  S.pending = false; S.perf = want; pw.classList.remove('pend'); useSpring(want ? SNAP : SOFT);
+  root.classList.toggle('perf', want); MT.warmT = want ? 1 : 0; wakeLight();
+  clearInterval(TICK); TICK = setInterval(sample, want ? 1000 : 2000); sample(true); if (S.ins === 0) updateIns();
+}
+pbt.forEach(b => b.addEventListener('click', () => {
+  const want = b.dataset.g === 'p';
+  pbt.forEach(x => { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-checked', on); });
+  useSpring(want ? SNAP : SOFT); pw.classList.toggle('wp', want); knobTo(b);
+  if (want === S.perf && !S.pending) { pw.classList.remove('pend'); clearTimeout(ptmo); $('#mode').textContent = S.perf ? 'Performance' : 'Quiet'; return; }
+  S.pending = true; pw.classList.add('pend'); $('#mode').textContent = 'Applying…';
+  clearTimeout(ptmo); ptmo = setTimeout(() => confirmMode(want), 900);
+}));
+
+/* Toasts and prototype stubs */
+let tTo = 0;
+function toast(msg, act, fn) {
+  const t = $('#toast');
+  t.innerHTML = `<span>${msg}</span>${act ? `<button class="btn ghost sm" type="button">${act}</button>` : ''}`;
+  if (act) t.querySelector('button').onclick = () => { fn(); t.classList.remove('on'); };
+  t.classList.add('on'); clearTimeout(tTo); tTo = setTimeout(() => t.classList.remove('on'), act ? 6000 : 2800);
+}
+document.addEventListener('click', e => { const p = e.target.closest('[data-proto]'); if (p && !S.editing) toast(p.dataset.proto); });
+
+/* Customize: edit mode, drag, resize, remove, add */
+function setEditing(on) {
+  S.editing = on; $('#v-home').classList.toggle('editing', on);
+  $('#editbar').hidden = !on; $('#customize').hidden = on;
+  if (!on) { closeSheet(); save(); toast('Home screen saved.'); }
+}
+$('#customize').addEventListener('click', () => setEditing(true));
+$('#donew').addEventListener('click', () => setEditing(false));
+$('#addw').addEventListener('click', openSheet);
+$('#resetw').addEventListener('click', () => {
+  const prev = S.layout.slice(); S.layout = presetLayout(S.preset); renderGrid(); save(); refreshSheet();
+  toast('Home screen reset to ' + PRESETS[S.preset].n + '.', 'Undo', () => { S.layout = prev; renderGrid(); save(); refreshSheet(); });
+});
+grid.addEventListener('click', e => {
+  const b = e.target.closest('[data-act]'); if (!b) return;
+  const el = b.closest('.w'), i = S.layout.findIndex(x => x.id === el.dataset.id), it = S.layout[i];
+  const act = b.dataset.act;
+  if (act === 'nextins') { S.ins = (S.ins + 1) % 4; updateIns(); return; }
+  if (act === 'left' || act === 'right') {
+    const j = act === 'left' ? i - 1 : i + 1; if (j < 0 || j >= S.layout.length) return;
+    flip(() => { S.layout.splice(j, 0, S.layout.splice(i, 1)[0]); syncDOM(); }); save(); b.focus(); requestAnimationFrame(drawMetals); return;
+  }
+  if (act === 'size') {
+    const s = b.dataset.s; if (s === it.s) return;
+    flip(() => { it.s = s; el.classList.remove('s', 'm', 'l'); el.classList.add(s); $$('.sz', el).forEach(x => { const on = x.dataset.s === s; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); }); });
+    save(); updateAll(); requestAnimationFrame(drawMetals); return;
+  }
+  if (act === 'remove') removeWidget(el, i);
+});
+function removeWidget(el, i) {
+  const it = S.layout[i]; el.classList.add('out');
+  setTimeout(() => {
+    flip(() => { S.layout.splice(i, 1); el.remove(); }); save(); refreshSheet(); requestAnimationFrame(drawMetals);
+    toast(`Removed ${WD[it.t].n}.`, 'Undo', () => {
+      S.layout.splice(Math.min(i, S.layout.length), 0, it);
+      const nel = buildWidget(it);
+      flip(() => { grid.appendChild(nel); syncDOM(); }, nel);
+      icons(); registerMetals(nel); updateAll(); enter(nel); save(); refreshSheet(); requestAnimationFrame(drawMetals);
+    });
+  }, RM ? 0 : 170);
+}
+let drag = null;
+grid.addEventListener('pointerdown', e => {
+  const g = e.target.closest('.grip'); if (!g || !S.editing || e.button > 0) return;
+  e.preventDefault();
+  const el = g.closest('.w'), r = el.getBoundingClientRect();
+  try { g.setPointerCapture(e.pointerId); } catch (_) {}
+  drag = { el, ox: e.clientX - r.left, oy: e.clientY - r.top, px: e.clientX, py: e.clientY, cool: 0 };
+  el.classList.add('lift'); el.style.transition = 'none'; placeDrag();
+});
+function placeDrag() {
+  const el = drag.el; el.style.transform = '';
+  const r = el.getBoundingClientRect();
+  el.style.transform = `translate(${drag.px - drag.ox - r.left}px,${drag.py - drag.oy - r.top}px) scale(1.02)`;
+}
+grid.addEventListener('pointermove', e => {
+  if (!drag) return;
+  drag.px = e.clientX; drag.py = e.clientY; placeDrag();
+  const now = performance.now(); if (now < drag.cool) return;
+  const over = $$('.w', grid).find(w => { if (w === drag.el) return false; const r = w.getBoundingClientRect(); return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom; });
+  if (!over) return;
+  const from = S.layout.findIndex(x => x.id === drag.el.dataset.id), to = S.layout.findIndex(x => x.id === over.dataset.id);
+  if (from < 0 || to < 0 || from === to) return;
+  flip(() => { S.layout.splice(to, 0, S.layout.splice(from, 1)[0]); syncDOM(); }, drag.el);
+  placeDrag(); drag.cool = now + 260; drawMetals();
+});
+function endDrag() {
+  if (!drag) return;
+  const el = drag.el; drag = null; el.classList.remove('lift');
+  el.style.transition = 'transform var(--spring-d) var(--spring)'; el.style.transform = '';
+  el.addEventListener('transitionend', () => { el.style.transition = ''; }, { once: true });
+  save(); setTimeout(drawMetals, 450);
+}
+['pointerup', 'pointercancel', 'lostpointercapture'].forEach(t => grid.addEventListener(t, endDrag));
+
+function refreshSheet() {
+  const have = new Set(S.layout.map(x => x.t));
+  const avail = Object.keys(WD).filter(t => !have.has(t));
+  $('#wlist').innerHTML = avail.length ? avail.map(t => `<div class="wi"><span class="wic">${ic(WD[t].i)}</span><div class="wt"><b>${WD[t].n}</b><small>${WD[t].desc}</small></div><button class="btn ghost sm" type="button" data-add="${t}">Add</button></div>`).join('') : '<p class="empty">Every widget is already on your home screen.</p>';
+  icons();
+}
+function openSheet() {
+  refreshSheet(); const sh = $('#sheet'); sh.classList.add('open'); sh.setAttribute('aria-hidden', 'false'); sh.inert = false;
+  $('#scrim').classList.add('on'); setTimeout(() => { const b = $('#sheet [data-add]') || $('#sheetx'); b.focus(); }, 60);
+}
+function closeSheet() {
+  const sh = $('#sheet'); sh.classList.remove('open'); sh.setAttribute('aria-hidden', 'true'); sh.inert = true; $('#scrim').classList.remove('on');
+}
+$('#sheetx').addEventListener('click', closeSheet);
+$('#scrim').addEventListener('click', closeSheet);
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#sheet').classList.contains('open')) closeSheet(); });
+$('#wlist').addEventListener('click', e => {
+  const b = e.target.closest('[data-add]'); if (!b) return;
+  const t = b.dataset.add, it = { id: uid(), t, s: WD[t].d };
+  S.layout.push(it); const el = buildWidget(it); grid.appendChild(el);
+  icons(); registerMetals(el); updateAll(); enter(el); save(); refreshSheet();
+  requestAnimationFrame(drawMetals); toast(`Added ${WD[t].n}.`);
+  const nb = $('#sheet [data-add]') || $('#sheetx'); nb.focus();
+  setTimeout(() => el.scrollIntoView({ behavior: RM ? 'auto' : 'smooth', block: 'nearest' }), 60);
+});
+
+/* Setup flow */
+let step = 1; const NSTEP = 5;
+const err = m => { $('#err').textContent = m; };
+function showStep(n) {
+  step = n;
+  $$('.step').forEach(s => { s.hidden = +s.dataset.step !== n; });
+  $$('#steps li').forEach(li => { const i = +li.dataset.i; li.classList.toggle('cur', i === n); li.classList.toggle('done', i < n); const b = li.querySelector('button'); if (i === n) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current'); });
+  $('#back').hidden = n === 1;
+  $('#next').innerHTML = n === NSTEP ? `Open my home screen${ic('arrow-right')}` : 'Continue';
+  icons(); err(''); requestAnimationFrame(drawMetals);
+}
+function validate(n) {
+  if (n === 1) {
+    if (!$('#f-name').value.trim()) return 'Enter your name to continue.';
+    if (!/^[a-z_][a-z0-9_-]{1,31}$/.test($('#f-user').value.trim())) return 'Usernames use lowercase letters, numbers, dashes and underscores.';
+    if ($('#f-pass').value.length < 12) return 'Use at least 12 characters for the password.';
+  }
+  if (n === 2) {
+    if (NET.link === 'wifi' && !NET.ssid) return 'Connect to a Wi-Fi network, or switch to Cable.';
+    if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test($('#f-host').value.trim())) return 'Machine names use lowercase letters, numbers and dashes.';
+  }
+  return '';
+}
+$('#next').addEventListener('click', () => { const v = validate(step); if (v) { err(v); return; } if (step < NSTEP) showStep(step + 1); else finishSetup(); });
+$('#back').addEventListener('click', () => showStep(Math.max(1, step - 1)));
+$$('#steps li').forEach(li => li.querySelector('button').addEventListener('click', () => { const i = +li.dataset.i; if (i < step) showStep(i); }));
+$('#v-setup').addEventListener('input', e => {
+  err('');
+  if (e.target.id === 'f-pass') $('#pass-hint').textContent = e.target.value.length >= 12 ? 'Long enough. Passwords need at least 12 characters.' : `${12 - e.target.value.length} more characters needed.`;
+  if (e.target.id === 'f-host') $$('[data-host]').forEach(h => { h.textContent = e.target.value.trim() || 'pve-home'; });
+});
+function radio(groupSel, attr, cb) {
+  $$(groupSel).forEach(b => b.addEventListener('click', () => {
+    $$(groupSel).forEach(x => { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-checked', on); });
+    cb(b.dataset[attr]);
+  }));
+}
+const NET = { link: 'cable', ssid: null, ip: null, open: -1, scanned: false };
+const NETS = [
+  { ssid: 'Mesh-Home 5G', dbm: -48, band: '5 GHz', sec: true },
+  { ssid: 'Mesh-Home', dbm: -55, band: '2.4 GHz', sec: true },
+  { ssid: 'Lab-IoT', dbm: -63, band: '2.4 GHz', sec: true },
+  { ssid: 'DIRECT-tv-417', dbm: -71, band: '5 GHz', sec: true },
+  { ssid: 'Neighbors Guest', dbm: -82, band: '2.4 GHz', sec: false }
+];
+radio('[data-link]', 'link', v => {
+  NET.link = v; $('#net-cable').hidden = v !== 'cable'; $('#net-wifi').hidden = v !== 'wifi'; err('');
+  if (v === 'wifi' && !NET.scanned) scan();
+});
+radio('#addr-mode button', 'm', v => { $('#addr-auto').hidden = v !== 'auto'; $('#addr-manual').hidden = v !== 'manual'; });
+radio('[data-store]', 'store', () => {});
+$('#bk').addEventListener('click', e => { const b = e.currentTarget, on = !b.classList.contains('on'); b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
+function scan() {
+  NET.scanned = true; NET.open = -1;
+  $('#wifi-list').innerHTML = `<div class="scanning">${ic('loader-circle')}Looking for networks…</div>`; icons();
+  setTimeout(renderNets, RM ? 0 : 1100);
+}
+$('#rescan').addEventListener('click', scan);
+const bars = dbm => { const n = dbm > -55 ? 4 : dbm > -65 ? 3 : dbm > -75 ? 2 : 1; return `<span class="bars" role="img" aria-label="Signal ${n} of 4">${[1, 2, 3, 4].map(i => `<i class="${i <= n ? 'on' : ''}"></i>`).join('')}</span>`; };
+function renderNets() {
+  $('#wifi-list').innerHTML = NETS.map((n, i) => {
+    const conn = NET.ssid === n.ssid, open = NET.open === i;
+    let body = '';
+    if (conn) body = `<div class="net-join"><p class="sub">Connected. This machine has the address <span class="mono">${NET.ip}</span> on ${n.ssid}.</p></div>`;
+    else if (open) body = `<div class="net-join">${n.sec ? `<label class="fld"><span>Password for ${n.ssid}</span><input id="wpass" type="password" autocomplete="off" placeholder="Wi-Fi password"></label>` : `<p class="sub">This network is open, so anyone nearby can see unencrypted traffic.</p>`}<button class="btn pri sm" type="button" data-join="${i}">Connect</button><p class="err small" id="werr" role="alert"></p></div>`;
+    return `<div class="net${open ? ' open' : ''}${conn ? ' conn' : ''}"><button class="net-row" type="button" data-net="${i}" aria-expanded="${open || conn}">${bars(n.dbm)}<span class="ssid">${n.ssid}</span><small>${n.band}</small>${n.sec ? ic('lock') : ''}${conn ? '<span class="pill acc">Connected</span>' : ''}</button>${body}</div>`;
+  }).join('');
+  icons(); const p = $('#wpass'); if (p) p.focus();
+}
+$('#wifi-list').addEventListener('click', e => {
+  const r = e.target.closest('[data-net]'); if (r) { const i = +r.dataset.net; NET.open = NET.open === i ? -1 : i; renderNets(); return; }
+  const j = e.target.closest('[data-join]'); if (j) join(+j.dataset.join);
+});
+$('#wifi-list').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'wpass') { e.preventDefault(); join(NET.open); } });
+$('#wifi-list').addEventListener('input', () => { const w = $('#werr'); if (w) w.textContent = ''; });
+function join(i) {
+  const n = NETS[i], p = $('#wpass');
+  if (n.sec && (!p || p.value.length < 8)) { $('#werr').textContent = 'Wi-Fi passwords are at least 8 characters. Check it and try again.'; return; }
+  const b = $(`[data-join="${i}"]`); b.disabled = true; b.innerHTML = `${ic('loader-circle')}Connecting…`; icons();
+  setTimeout(() => { NET.ssid = n.ssid; NET.ip = '192.168.1.52'; NET.open = -1; err(''); renderNets(); }, RM ? 0 : 1400);
+}
+const CAT = [
+  { id: 'pihole', name: 'Pi-hole', icon: 'shield-check', desc: 'Blocks ads for every device at home', ram: .25 },
+  { id: 'ha', name: 'Home Assistant', icon: 'house', desc: 'Runs your smart home locally', ram: 2 },
+  { id: 'jellyfin', name: 'Jellyfin', icon: 'film', desc: 'Streams your movies and shows', ram: 1.5 },
+  { id: 'immich', name: 'Immich', icon: 'image', desc: 'Backs up the photos on your phones', ram: 4 },
+  { id: 'nextcloud', name: 'Nextcloud', icon: 'cloud', desc: 'Files and calendars you own', ram: 1 },
+  { id: 'kuma', name: 'Uptime Kuma', icon: 'heart-pulse', desc: 'Tells you when something goes down', ram: .25 },
+  { id: 'vault', name: 'Vaultwarden', icon: 'key-round', desc: 'A password manager for the family', ram: .25 },
+  { id: 'sync', name: 'Syncthing', icon: 'folder-sync', desc: 'Keeps folders in sync between devices', ram: .25 }
+];
+const SEL = new Set(['pihole', 'ha', 'vault']);
+const ramTxt = r => r < 1 ? Math.round(r * 1024) + ' MB' : r + ' GB';
+function renderCat() {
+  $('#appcat').innerHTML = CAT.map(a => `<button class="appc${SEL.has(a.id) ? ' on' : ''}" type="button" data-app="${a.id}" role="checkbox" aria-checked="${SEL.has(a.id)}"><span class="q">${ic(a.icon)}</span><span class="t2"><b>${a.name}</b><small>${a.desc}. About ${ramTxt(a.ram)}.</small></span><span class="cb">${ic('check')}</span></button>`).join('');
+  icons();
+  const ram = [...SEL].reduce((s, id) => s + CAT.find(c => c.id === id).ram, 0);
+  $('#app-sum').textContent = SEL.size ? `${SEL.size} app${SEL.size > 1 ? 's' : ''}, about ${ram.toFixed(1)} GB of memory. ${Math.floor(32 - 2.6 - ram)} GB stays free for everything else.` : 'No apps picked. You can install them later from the app store.';
+}
+$('#appcat').addEventListener('click', e => { const b = e.target.closest('[data-app]'); if (!b) return; const id = b.dataset.app; if (SEL.has(id)) SEL.delete(id); else SEL.add(id); renderCat(); });
+let PRE = 'overview';
+function renderPresets() {
+  $('#presets').innerHTML = Object.entries(PRESETS).map(([k, p]) => `<button class="pre${PRE === k ? ' on' : ''}" type="button" data-pre="${k}" role="radio" aria-checked="${PRE === k}"><span class="mini" aria-hidden="true">${p.w.map(t => `<i class="${WD[t].d}${WD[t].metal ? ' mm' : ''}${t === 'insight' ? ' mi' : ''}"></i>`).join('')}</span><b>${p.n}${k === 'overview' ? ' <span class="pill">Recommended</span>' : ''}</b><small>${p.desc}</small></button>`).join('');
+}
+$('#presets').addEventListener('click', e => { const b = e.target.closest('[data-pre]'); if (!b) return; PRE = b.dataset.pre; renderPresets(); });
+function finishSetup() {
+  S.preset = PRE; S.layout = presetLayout(PRE); S.link = NET.link; S.ssid = NET.ssid; S.host = $('#f-host').value.trim() || 'pve-home';
+  const have = new Set(S.apps.map(a => a.n));
+  const add = [...SEL].map(id => CAT.find(c => c.id === id)).filter(c => !have.has(c.name));
+  add.forEach((c, k) => {
+    const a = { n: c.name, i: c.icon, sub: 'Installing', st: 'strt' }; S.apps.splice(S.apps.length - 1, 0, a);
+    setTimeout(() => { a.st = 'run'; a.sub = 'LXC ' + (120 + k); renderApps(); updateHero(); toast(`${c.name} is running.`); }, RM ? 0 : 4500 + k * 2500);
+  });
+  store.set('setupDone', true); store.set('preset', S.preset); store.set('link', S.link); store.set('ssid', S.ssid); store.set('host', S.host); save();
+  location.hash = 'home';
+  setTimeout(() => toast(add.length ? `${S.host} is ready. ${add.length} app${add.length > 1 ? 's are' : ' is'} installing.` : `${S.host} is ready.`), 350);
+}
+
+/* Views */
+function route() {
+  const h = location.hash.slice(1);
+  const v = (h === 'home' || h === 'setup') ? h : (store.get('setupDone', false) ? 'home' : 'setup');
+  $('#v-setup').hidden = v !== 'setup'; $('#v-home').hidden = v !== 'home';
+  if (v === 'home') {
+    if (S.editing) setEditing(false);
+    $('#crumb-host').textContent = S.host; renderGrid(); updateHero();
+    requestAnimationFrame(() => knobTo(pbt[S.perf ? 1 : 0]));
+  } else { showStep(step); }
+  window.scrollTo(0, 0);
+  setTimeout(drawMetals, 40);
+}
+addEventListener('hashchange', route);
+let rsz = 0;
+addEventListener('resize', () => {
+  clearTimeout(rsz);
+  rsz = setTimeout(() => { paintBeam($('#beamQ'), false); paintBeam($('#beamP'), true); const o = lightHome(); LT.x = LT.tx = o.x; LT.y = LT.ty = o.y; drawMetals(); if (!$('#v-home').hidden) knobTo(pbt[S.perf ? 1 : 0]); }, 200);
+});
+
+/* Start */
+paintGrain(); paintBeam($('#beamQ'), false); paintBeam($('#beamP'), true);
+{ const o = lightHome(); LT.x = LT.tx = o.x; LT.y = LT.ty = o.y; }
+const greeting = G[Math.floor(Math.random() * G.length)];
+$('#sgreet').textContent = greeting; $('#greet').textContent = greeting;
+$('#sheet').inert = true;
+renderCat(); renderPresets(); registerMetals(document); icons(); route();
+sample(true); TICK = setInterval(sample, 2000);
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (!$('#v-home').hidden) knobTo(pbt[S.perf ? 1 : 0]); drawMetals(); });
+})();
+</script>
