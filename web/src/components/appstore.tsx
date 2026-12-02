@@ -56,7 +56,7 @@ function Installing({ task, app, onDone }: { task: string; app: CatalogApp; onDo
           {detail?.result?.finishCommand && (
             <>
               <span className="sub" style={{ margin: 0 }}>
-                Run this once in the Proxmox shell to start the app inside its container:
+                Run this once in the Proxmox shell to finish. Proxmox only lets root do this part:
               </span>
               <CopyBox text={detail.result.finishCommand} />
             </>

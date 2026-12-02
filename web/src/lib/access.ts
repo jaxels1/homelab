@@ -8,6 +8,8 @@ export const DASHBOARD_TOKEN = "web";
 export const DASHBOARD_PRIVS = [
   "Sys.Audit",
   "Sys.Modify",
+  // Downloads onto the host: app images, templates and ISOs (Proxmox 8.2+ checks this separately).
+  "Sys.AccessNetwork",
   "VM.Audit",
   "VM.PowerMgmt",
   "VM.Allocate",

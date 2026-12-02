@@ -44,3 +44,6 @@ next-env.d.ts
 /.data/
 /.claude/
 /.data-demo/
+
+# install bundle (npm run deploy)
+/dist/

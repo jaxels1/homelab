@@ -103,14 +103,14 @@ export async function discover(addresses = candidateAddresses(), concurrency = 1
 
 type Params = Record<string, string | number | undefined>;
 
-interface Session {
+export interface Session {
   origin: URL;
   agent: https.Agent;
   ticket?: string;
   csrf?: string;
 }
 
-function call<T>(s: Session, method: "GET" | "POST" | "PUT", path: string, params?: Params, timeoutMs = 12000): Promise<T> {
+export function call<T>(s: Session, method: "GET" | "POST" | "PUT", path: string, params?: Params, timeoutMs = 12000): Promise<T> {
   const url = new URL(`/api2/json${path}`, s.origin);
   const q = new URLSearchParams();
   for (const [k, v] of Object.entries(params ?? {})) if (v !== undefined) q.set(k, String(v));
@@ -184,6 +184,33 @@ export type AutoSetupResult = { needOtp: true } | { needOtp: false; tokenId: str
 const status = (e: unknown) => (e as { status?: number }).status ?? 0;
 
 /**
+ * Log in with a user name and password (plus an app code when the account has two-factor on).
+ * Fills in the session's ticket. Returns false when Proxmox wants a code that wasn't given.
+ */
+export async function login(s: Session, username: string, password: string, otp?: string): Promise<boolean> {
+  let r: { ticket: string; CSRFPreventionToken: string; NeedTFA?: number; username?: string };
+  try {
+    r = await call(s, "POST", "/access/ticket", { username, password }, 8000);
+  } catch (e) {
+    if (status(e) === 401) throw new HttpError(401, "Proxmox didn't accept that user name and password.", "Use the same login as the Proxmox web interface, with its realm, as in root@pam.");
+    throw explain(e, s.origin.host);
+  }
+  if (r.NeedTFA) {
+    const code = otp?.replace(/\s+/g, "");
+    if (!code) return false;
+    try {
+      r = await call(s, "POST", "/access/ticket", { username, "tfa-challenge": r.ticket, password: `totp:${code}` }, 8000);
+    } catch (e) {
+      if (status(e) === 401) throw new HttpError(401, "That code didn't work.", "Use the current six-digit code from your authenticator app. Only app codes (TOTP) work here.");
+      throw explain(e, s.origin.host);
+    }
+  }
+  s.ticket = r.ticket;
+  s.csrf = r.CSRFPreventionToken;
+  return true;
+}
+
+/**
  * Log in once with an admin account, create (or reuse) the dashboard's user and role, and make a fresh token.
  * The password is used for the login only. It's never stored, logged or returned.
  */
@@ -198,25 +225,7 @@ export async function autoSetup(input: AutoSetupInput): Promise<AutoSetupResult>
   const s: Session = { origin, agent: new https.Agent({ keepAlive: true, maxSockets: 4, rejectUnauthorized: !input.insecureTLS }) };
   try {
     // 1. Log in.
-    let login: { ticket: string; CSRFPreventionToken: string; NeedTFA?: number };
-    try {
-      login = await call(s, "POST", "/access/ticket", { username, password: input.password }, 8000);
-    } catch (e) {
-      if (status(e) === 401) throw new HttpError(401, "Proxmox didn't accept that user name and password.", "Use root, or another admin account, with its realm, as in root@pam. It's the same login as the Proxmox web interface.");
-      throw explain(e, origin.host);
-    }
-    if (login.NeedTFA) {
-      const code = input.otp?.replace(/\s+/g, "");
-      if (!code) return { needOtp: true };
-      try {
-        login = await call(s, "POST", "/access/ticket", { username, "tfa-challenge": login.ticket, password: `totp:${code}` }, 8000);
-      } catch (e) {
-        if (status(e) === 401) throw new HttpError(401, "That code didn't work.", "Use the current six-digit code from your authenticator app. Only app codes (TOTP) work here.");
-        throw explain(e, origin.host);
-      }
-    }
-    s.ticket = login.ticket;
-    s.csrf = login.CSRFPreventionToken;
+    if (!(await login(s, username, input.password, input.otp))) return { needOtp: true };
 
     // 2. Role, user and permission, created once and reused after that.
     const privs = DASHBOARD_PRIVS.join(",");

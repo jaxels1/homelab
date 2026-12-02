@@ -688,3 +688,9 @@ html[data-mode="light"] .codebox, html[data-mode="light"] .log { background: #1c
 html[data-mode="light"] .codebox { --hl: 255, 255, 255; }
 html[data-mode="light"] .fld select option { background: #ffffff; }
 html[data-mode="light"] .w, html[data-mode="light"] .card { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 1px 2px rgba(30, 34, 40, 0.06), 0 8px 24px -12px rgba(30, 34, 40, 0.18); }
+/* ---------- sign-in (dashboard installed on the node) ---------- */
+.signin { position: relative; z-index: 1; min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 24px 16px; }
+.signin-card { width: min(400px, 100%); padding: 26px 26px 28px; display: flex; flex-direction: column; gap: 14px; }
+.signin-card h1 { font-size: 26px; font-weight: 400; letter-spacing: -0.01em; margin: 10px 0 0; }
+.signin-card .lead { margin: -6px 0 4px; font-size: 13.5px; }
+.signin-card .btn.pri { align-self: stretch; justify-content: center; margin-top: 4px; }

@@ -34,6 +34,7 @@ export function route<C = unknown>(fn: (req: Request, ctx: C) => Promise<unknown
     try {
       assertSameOrigin(req);
       const data = await fn(req, ctx);
+      if (data instanceof Response) return data;
       return Response.json(data ?? { ok: true }, { headers: { "Cache-Control": "no-store" } });
     } catch (e) {
       if (e instanceof HttpError) {

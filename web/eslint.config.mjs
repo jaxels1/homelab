@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // The install bundle made by npm run deploy.
+    "dist/**",
   ]),
 ]);
 

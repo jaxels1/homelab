@@ -91,7 +91,7 @@ export const useLive = create<LiveState>((set, get) => ({
   guestOpen: null,
   busy: {},
 
-  setStatus: (status) => set({ status }),
+  setStatus: (status) => set({ status: browserHost(status) }),
 
   async refresh() {
     try {
@@ -165,3 +165,19 @@ export const NO_GUESTS: Guest[] = [];
 export const isApp = (g: Guest) => !g.template && (!!g.app?.id || !!g.app?.url);
 
 export const guestKind = (g: Guest) => (g.type === "qemu" ? "VM" : "Container");
+
+/**
+ * When the dashboard runs on the node itself it reaches Proxmox at 127.0.0.1, which means nothing to the browser.
+ * Point links at the same machine the browser used to open this page instead.
+ */
+function browserHost(s: Status): Status {
+  if (!s.host || typeof window === "undefined") return s;
+  try {
+    const u = new URL(s.host);
+    if (!/^(127\.|localhost$|\[::1\]$)/.test(u.hostname)) return s;
+    u.hostname = window.location.hostname;
+    return { ...s, host: `${u.protocol}//${u.host}` };
+  } catch {
+    return s;
+  }
+}

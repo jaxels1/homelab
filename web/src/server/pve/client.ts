@@ -1,6 +1,7 @@
 import "server-only";
 import http from "node:http";
 import https from "node:https";
+import { DASHBOARD_ROLE } from "@/lib/access";
 import { HttpError } from "../errors";
 import type { ProxmoxConn } from "../config";
 
@@ -120,8 +121,22 @@ export class PveClient {
             const reason = (res.statusMessage || "").trim();
             const detail = json?.errors ? Object.entries(json.errors).map(([k, v]) => `${k}: ${String(v).trim()}`).join("; ") : "";
             if (status === 401) return reject(new HttpError(401, "Proxmox rejected the API token.", "Check the token ID and secret. The ID looks like dashboard@pve!web, and the secret is shown once when you create the token."));
-            if (status === 403)
+            if (status === 403) {
+              // "Permission check failed (/nodes/pve, Sys.AccessNetwork)": name the missing permission and how to add it.
+              const m = /Permission check failed \(([^,]+),\s*([A-Za-z.]+)\)/.exec(reason);
+              if (m) {
+                const user = this.conn.tokenId.split("!")[0];
+                return reject(
+                  new HttpError(
+                    403,
+                    `The API token is missing the ${m[2]} permission on ${m[1]}.`,
+                    `Add it to the role of ${user}. In the Proxmox shell: pveum role modify ${DASHBOARD_ROLE} --append 1 --privs ${m[2]} (use your role's name if it isn't ${DASHBOARD_ROLE}). Or run Sign in once again in Settings, which updates the role for you.`,
+                  ),
+                );
+              }
+              if (/root@pam/i.test(reason + detail)) return reject(new HttpError(403, `Proxmox only lets root@pam do that: ${reason}.`));
               return reject(new HttpError(403, `The API token isn't allowed to do that${reason ? ` (${reason})` : ""}.`, "Give the token's user the Dashboard role on /, and create the token with privilege separation off. The setup steps under “How to make an API token” list the exact commands."));
+            }
             if (status === 501 || (status === 400 && /no such|not implemented/i.test(reason + detail)))
               return reject(new HttpError(501, `This Proxmox version doesn't support that yet${reason ? ` (${reason})` : ""}.`));
             return reject(new HttpError(status >= 500 ? 502 : status, `Proxmox said: ${[reason, detail].filter(Boolean).join(". ") || `HTTP ${status}`}.`));

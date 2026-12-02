@@ -12,6 +12,7 @@ import type {
   NetworkView,
   NodeInfo,
   Overview,
+  Profile,
   RrdPoint,
   Share,
   StoragePool,
@@ -27,6 +28,7 @@ import { guestId, hostnameFrom, parseGuestId, type Adapter } from "../adapter";
 import { HttpError, badRequest, conflict, notFound, unsupported } from "../errors";
 import { loadConfig, saveConfig, type ProxmoxConn, type ShareDef } from "../config";
 import { PveClient } from "./client";
+import * as power from "./power";
 
 /* ------------------------------------------------------------------ raw API shapes */
 
@@ -136,11 +138,14 @@ export class RealAdapter implements Adapter {
   /* -------------------------------------------------------------- reads */
 
   async overview(): Promise<Overview> {
-    const [resources, rawTasks, version, cfg] = await Promise.all([
+    const local = power.isLocalHost(this.conn.host);
+    const [resources, rawTasks, version, cfg, canPower, profile] = await Promise.all([
       this.client.get<RawResource[]>("/cluster/resources"),
       this.client.get<RawTask[]>("/cluster/tasks").catch(() => [] as RawTask[]),
       this.pveVersion(),
       loadConfig(),
+      local ? power.available() : false,
+      local ? power.current() : ("quiet" as const),
     ]);
     const now = Date.now() / 1000;
 
@@ -268,8 +273,8 @@ export class RealAdapter implements Adapter {
       disks,
       tasks,
       updates,
-      capabilities: { powerProfile: false, wifi: false, oci: versionAtLeast(version, 9, 1), sensors: false, console: true },
-      profile: "quiet",
+      capabilities: { powerProfile: canPower, wifi: false, oci: versionAtLeast(version, 9, 1), sensors: false, console: true },
+      profile,
       ts: Math.floor(now),
     };
   }
@@ -478,8 +483,10 @@ export class RealAdapter implements Adapter {
     throw unsupported("Proxmox can't join Wi-Fi through its API.", "Set up Wi-Fi on the host itself. A cable is still the better choice for a server.");
   }
 
-  async setProfile(): Promise<void> {
-    throw unsupported("Power profiles need a helper on the host, which isn't available yet.");
+  async setProfile(profile: Profile): Promise<void> {
+    if (!power.isLocalHost(this.conn.host) || !(await power.available()))
+      throw unsupported("Quiet and Performance work when the dashboard is installed on the Proxmox node itself.", "Install it on the node with npm run deploy. See HANDOFF.md.");
+    await power.set(profile);
   }
 
   /* -------------------------------------------------------------- writes */
@@ -761,13 +768,16 @@ export class RealAdapter implements Adapter {
       swap: 512,
       net0: `name=eth0,bridge=${bridge},${ipPart}`,
       unprivileged: 1,
-      features: useOci ? "nesting=1" : "nesting=1,keyctl=1",
+      // keyctl and host folders are root@pam-only in Proxmox, so they go into the shell command below instead.
+      features: "nesting=1",
       onboot: req.onboot ? 1 : 0,
       start: 0,
       tags,
       description,
     };
-    if (share) createParams.mp0 = `${share.hostPath},mp=${req.share!.path}`;
+    const rootSet: string[] = [];
+    if (!useOci) rootSet.push("--features nesting=1,keyctl=1");
+    if (share) rootSet.push(`--mp0 ${share.hostPath},mp=${req.share!.path}`);
     const upid = await c.post<string>(`/nodes/${node}/lxc`, createParams);
     const exit = await c.waitTask(upid, sub(0.65));
     if (exit !== "OK") throw new HttpError(502, `Creating the container failed: ${exit}`);
@@ -793,8 +803,12 @@ export class RealAdapter implements Adapter {
     const url = appUrl(app, ip, req.webPort);
     if (url) await this.setLauncher(parseGuestId(gid)!, url);
 
-    if (!useOci) {
-      const finishCommand = `pct exec ${vmid} -- bash -c ${JSON.stringify(app.setup ?? "apt-get update")}`;
+    const steps = [
+      ...(rootSet.length ? [`pct set ${vmid} ${rootSet.join(" ")}`, `pct reboot ${vmid}`] : []),
+      ...(!useOci ? [`pct exec ${vmid} -- bash -c ${JSON.stringify(app.setup ?? "apt-get update")}`] : []),
+    ];
+    if (steps.length) {
+      const finishCommand = steps.join(" && ");
       log(`One step left. In the Proxmox shell, run: ${finishCommand}`, 1);
       return { guest: gid, url, finishCommand };
     }

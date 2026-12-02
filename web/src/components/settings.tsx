@@ -2,7 +2,7 @@
 
 import { FlaskConical, Server, Wand } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, errText } from "@/client/api";
 import { useLive } from "@/client/store";
 import { BRAND } from "@/lib/brand";
@@ -11,6 +11,36 @@ import { AppearanceCard } from "./appearance";
 import { ConnectionForm } from "./connection";
 import { Spinner } from "./ui";
 import { PRESETS } from "./widgets";
+
+/** Who's signed in, when the dashboard runs on the node behind a sign-in. Shows nothing elsewhere. */
+function SignedIn() {
+  const router = useRouter();
+  const [user, setUser] = useState<string | null>(null);
+  useEffect(() => {
+    api<{ auth: boolean; user?: string }>("/api/session")
+      .then((r) => setUser(r.auth ? (r.user ?? null) : null))
+      .catch(() => {});
+  }, []);
+  if (!user) return null;
+  return (
+    <div className="trow2">
+      <div className="tt2">
+        <b>Signed in as {user}</b>
+        <small>Sign-ins last a week on this browser.</small>
+      </div>
+      <button
+        className="btn ghost sm"
+        type="button"
+        onClick={async () => {
+          await api("/api/session", { method: "DELETE" }).catch(() => {});
+          router.replace("/login");
+        }}
+      >
+        Sign out
+      </button>
+    </div>
+  );
+}
 
 export function Settings({ prefs }: { prefs: Prefs }) {
   const router = useRouter();
@@ -111,6 +141,7 @@ export function Settings({ prefs }: { prefs: Prefs }) {
             ) : (
               <ConnectionForm status={status} onSaved={(s) => applied(s, `Connected to ${s.host}`)} saveLabel={status?.mode === "proxmox" ? "Save changes" : "Save and connect"} />
             )}
+            <SignedIn />
           </section>
 
           <section className="setcard card" id="home" aria-labelledby="home-h">
