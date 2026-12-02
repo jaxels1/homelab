@@ -4,7 +4,7 @@ import { CircleAlert, FolderPlus, HardDrive, Link2, Plus } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api, errHint, errText } from "@/client/api";
 import { NO_GUESTS, useLive } from "@/client/store";
-import { bytes, pct } from "@/lib/format";
+import { bytes, diskSize, pct } from "@/lib/format";
 import type { Share, StorageView } from "@/lib/types";
 import { Metal } from "./chrome";
 import { CopyBox, Meter, Modal, Spinner } from "./ui";
@@ -272,7 +272,7 @@ export function Storage() {
                       {d.dev.replace("/dev/", "")}, {d.model}
                     </b>
                     <small>
-                      {d.kind.toUpperCase()}, {bytes(d.size)}
+                      {d.kind.toUpperCase()}, {diskSize(d.size)}
                       {multi ? ` on ${d.node}` : ""}
                       {d.usedBy ? `, holds ${d.usedBy}` : ""}
                       {d.note ? `. ${d.note}` : ""}

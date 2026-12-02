@@ -30,7 +30,7 @@ function AppCard({ a, installed, onOpen }: { a: CatalogApp; installed: number; o
       <div className="bot">
         <span className="pill line">{KIND[a.kind]}</span>
         <span className="sp" />
-        {installed > 0 ? <span className="pill acc">Installed{installed > 1 ? ` ×${installed}` : ""}</span> : <span className="pill">{gb(a.resources.standard.memoryMB)}</span>}
+        {installed > 0 ? <span className="pill acc">Installed{installed > 1 ? ` ×${installed}` : ""}</span> : <span className="pill">{gb(a.resources.standard.memoryMB)} memory</span>}
       </div>
     </button>
   );
@@ -476,7 +476,8 @@ export function AppStore() {
     return m;
   }, [guests]);
   const list = CATALOG.filter((a) => (cat === "all" || a.category === cat) && (!q || `${a.name} ${a.tagline} ${a.description}`.toLowerCase().includes(q.toLowerCase())));
-  const feat = CATALOG.find((a) => a.featured && !counts[a.id]) ?? CATALOG[0];
+  const fresh = Object.keys(counts).length === 0;
+  const feat = CATALOG.find((a) => a.featured && !counts[a.id]) ?? CATALOG.find((a) => !counts[a.id]);
   const setOpen = (id: string | null) => router.replace(id ? `/apps?app=${id}` : "/apps", { scroll: false });
 
   return (
@@ -487,7 +488,7 @@ export function AppStore() {
           <h1>App store</h1>
         </div>
       </div>
-      {!q && cat === "all" && (
+      {!q && cat === "all" && feat && (
         <div className="feature card">
           <Metal />
           <div>
@@ -495,16 +496,32 @@ export function AppStore() {
               <Glyph name={feat.icon} size={26} className="glyph xl acc" />
               <div>
                 <span className="muted" style={{ fontSize: 12.5 }}>
-                  Worth starting with
+                  {fresh ? "Worth starting with" : "Not in your lab yet"}
                 </span>
                 <h2>{feat.name}</h2>
               </div>
             </div>
             <p>{feat.description}</p>
           </div>
-          <button className="btn pri" type="button" onClick={() => setOpen(feat.id)}>
-            Install {feat.name}
-          </button>
+          <div className="feat-side">
+            <dl>
+              <div>
+                <dt>Runs as</dt>
+                <dd>{KIND[feat.kind]}</dd>
+              </div>
+              <div>
+                <dt>Memory</dt>
+                <dd>{gb(feat.resources.standard.memoryMB)}</dd>
+              </div>
+              <div>
+                <dt>Disk</dt>
+                <dd>{feat.resources.standard.diskGB} GB</dd>
+              </div>
+            </dl>
+            <button className="btn pri" type="button" onClick={() => setOpen(feat.id)}>
+              Install {feat.name}
+            </button>
+          </div>
         </div>
       )}
       <div className="storehead">

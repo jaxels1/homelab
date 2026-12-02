@@ -32,7 +32,7 @@ import { api } from "@/client/api";
 import { Glyph, guestIcon } from "@/client/icons";
 import { insights } from "@/client/insights";
 import { guestKind, isApp, useLive } from "@/client/store";
-import { ago, bytes, clock, duration, pct, rate, rateText } from "@/lib/format";
+import { ago, bytes, clock, diskSize, duration, pct, rate, rateText } from "@/lib/format";
 import type { Capabilities, Guest, RrdPoint, WidgetSize } from "@/lib/types";
 import { STATUS_TEXT } from "./guest";
 import { Menu, Meter, useMenu } from "./ui";
@@ -534,7 +534,7 @@ function DisksW({ size }: { size: WidgetSize }) {
                 {d.dev.replace("/dev/", "")}, {d.model}
               </b>
               <small>
-                {d.kind.toUpperCase()}, {bytes(d.size)}
+                {d.kind.toUpperCase()}, {diskSize(d.size)}
                 {d.wearout !== undefined ? `, ${100 - d.wearout}% worn` : ""}
                 {d.note && d.health !== "ok" ? `. ${d.note}` : ""}
               </small>

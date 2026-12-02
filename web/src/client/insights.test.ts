@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DemoLab } from "@/server/mock/sim";
-import { bytes, duration, gb, greeting, plural, rate } from "@/lib/format";
+import { bytes, diskSize, duration, gb, greeting, plural, rate } from "@/lib/format";
 import type { Overview } from "@/lib/types";
 import { insights } from "./insights";
 
@@ -53,6 +53,8 @@ describe("format", () => {
     expect(bytes(0)).toBe("0 B");
     expect(bytes(1536)).toBe("1.5 KB");
     expect(bytes(500 * 1024 ** 3)).toBe("500 GB");
+    expect(diskSize(500_107_862_016)).toBe("500 GB");
+    expect(diskSize(4e12)).toBe("4 TB");
   });
   it("formats bit rates", () => {
     expect(rate(125_000)).toEqual({ value: "1.0", unit: "Mbit/s" });

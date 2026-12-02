@@ -10,6 +10,14 @@ export function bytes(n: number, digits?: number): string {
   return `${v.toFixed(d).replace(/\.0$/, "")} ${UNITS[i]}`;
 }
 
+/** Disk capacity the way it's printed on the label: decimal units, so a 500 GB disk reads 500 GB. */
+export function diskSize(n: number): string {
+  if (!Number.isFinite(n) || n <= 0) return "0 B";
+  const i = Math.min(UNITS.length - 1, Math.floor(Math.log10(n) / 3));
+  const v = n / 1000 ** i;
+  return `${v >= 100 ? Math.round(v) : v.toFixed(1).replace(/\.0$/, "")} ${UNITS[i]}`;
+}
+
 /** Bytes/s to a bit rate. */
 export function rate(bps: number): { value: string; unit: string } {
   const bits = Math.max(0, bps) * 8;
