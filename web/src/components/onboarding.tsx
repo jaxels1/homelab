@@ -141,7 +141,7 @@ function MachineStep({ ov, status }: { ov: Overview | null; status: Status }) {
     <>
       <h2>This is {node.name}</h2>
       <p className="lead">
-        {ov.nodes.length > 1 ? `It's one of ${ov.nodes.length} nodes in ${ov.cluster}. ` : ""}Check it looks right{status.mode === "demo" ? "" : ". Nothing here changes the host"}.
+        {ov.nodes.length > 1 ? `It's one of ${ov.nodes.length} servers in ${ov.cluster}. ` : ""}Check it looks right{status.mode === "demo" ? "" : ". Nothing here changes the host"}.
       </p>
       <div className="hw">
         <Metal />
