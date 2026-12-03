@@ -21,7 +21,7 @@ import type {
   TaskDetail,
   WifiNetwork,
 } from "@/lib/types";
-import { CATALOG_BY_ID, WAIT_FOR_NETWORK, appUrl, dockerSetup, guessApp, type CatalogApp } from "@/lib/catalog";
+import { CATALOG_BY_ID, PREPARE, appUrl, dockerSetup, guessApp, type CatalogApp } from "@/lib/catalog";
 import { callHelper, helperAvailable } from "./helper";
 import { parseUpid, taskTitle } from "@/lib/tasks";
 import { BRAND } from "@/lib/brand";
@@ -872,7 +872,7 @@ export class RealAdapter implements Adapter {
     const finishCommand = [
       `pct set ${vmid} ${rootSet.join(" ")}`,
       `pct reboot ${vmid}`,
-      `pct exec ${vmid} -- bash -c ${JSON.stringify(`${WAIT_FOR_NETWORK} && ${inside}`)}`,
+      `pct exec ${vmid} -- bash -c ${JSON.stringify(`${PREPARE} && ${inside}`)}`,
     ].join(" && ");
     log(`One step left. In the Proxmox shell, run: ${finishCommand}`, 1);
     return { guest: gid, url, finishCommand };

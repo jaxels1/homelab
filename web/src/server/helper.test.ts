@@ -57,6 +57,8 @@ describe("root helper", () => {
   it("has a setup for every container app, with only a checked port left to fill in", () => {
     expect(Object.keys(catalog)).toContain("filebrowser");
     expect(catalog.filebrowser.setup).toContain("-p {{WEB_PORT}}:80");
+    // The plain Debian template has no curl, which the Docker install needs.
+    expect(catalog.filebrowser.setup.indexOf("apt-get install -y -qq curl")).toBeLessThan(catalog.filebrowser.setup.indexOf("get.docker.com | sh"));
     for (const [id, a] of Object.entries(catalog)) expect(a.setup.replaceAll("{{WEB_PORT}}", "80"), id).not.toMatch(/[`"\\]/);
   });
 });

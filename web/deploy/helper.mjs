@@ -178,12 +178,23 @@ const ops = {
     state.managed[vmid] = { appId: req.appId, hostname: req.hostname, at: new Date().toISOString() };
     saveState(state);
 
-    log(`Starting ${req.hostname}`);
-    await run("pct", ["start", String(vmid)], (l) => log(`  ${l}`));
+    try {
+      log(`Starting ${req.hostname}`);
+      await run("pct", ["start", String(vmid)], (l) => log(`  ${l}`));
 
-    const script = app.setup.replaceAll("{{WEB_PORT}}", String(webPort ?? app.webPort ?? 80));
-    log(`Setting up ${app.name}. Installing Docker and pulling the app takes a few minutes.`);
-    await run("pct", ["exec", String(vmid), "--", "bash", "-c", script], (l) => log(`  ${l}`));
+      const script = app.setup.replaceAll("{{WEB_PORT}}", String(webPort ?? app.webPort ?? 80));
+      log(`Setting up ${app.name}. Installing Docker and pulling the app takes a few minutes.`);
+      await run("pct", ["exec", String(vmid), "--", "bash", "-c", script], (l) => log(`  ${l}`));
+    } catch (e) {
+      // Don't leave a half-made container behind: the next try would trip over its name and ID.
+      log(`Setup failed, so removing container ${vmid} again`);
+      await run("pct", ["stop", String(vmid)]).catch(() => {});
+      await run("pct", ["destroy", String(vmid), "--purge"]).catch((err) => log(`  Couldn't remove it: ${err.message}`));
+      const s = loadState();
+      delete s.managed[vmid];
+      saveState(s);
+      throw e;
+    }
     return { vmid };
   },
 

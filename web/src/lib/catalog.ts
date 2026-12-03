@@ -487,6 +487,9 @@ export function dockerSetup(app: CatalogApp, webPort?: number | string): string 
 /** Waits up to 90 seconds for the container's network before the setup downloads anything. */
 export const WAIT_FOR_NETWORK = "timeout 90 sh -c 'until getent hosts get.docker.com >/dev/null; do sleep 2; done'";
 
+/** Runs first in every app container: wait for the network, then add curl, which the plain Debian template lacks. */
+export const PREPARE = `${WAIT_FOR_NETWORK} && apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl ca-certificates`;
+
 /**
  * What the root helper on the node may run inside each app's container, written to catalog.json at deploy time.
  * {{WEB_PORT}} is filled in by the helper with a checked number.
@@ -497,7 +500,7 @@ export function helperCatalog(): Record<string, { name: string; dataPath?: strin
     if (app.kind === "vm-iso") continue;
     const inside = app.kind === "oci" ? dockerSetup(app, "{{WEB_PORT}}") : (app.setup ?? "");
     if (!inside) continue;
-    out[app.id] = { name: app.name, dataPath: app.dataPath, webPort: app.web?.port, setup: `${WAIT_FOR_NETWORK} && ${inside}` };
+    out[app.id] = { name: app.name, dataPath: app.dataPath, webPort: app.web?.port, setup: `${PREPARE} && ${inside}` };
   }
   return out;
 }
