@@ -49,3 +49,8 @@ export function nextVmids(job: BackupJob | undefined, vmid: number, on: boolean)
   const now = vmidList(job?.vmid).filter((v) => v !== String(vmid));
   return on ? [...now, String(vmid)].sort((a, b) => Number(a) - Number(b)) : now;
 }
+
+/** Apps that no enabled backup job covers, by guest id. */
+export function unprotected(guests: { id: string; node: string; vmid: number; template?: boolean; app?: unknown; status: string }[], jobs: BackupJob[]): string[] {
+  return guests.filter((g) => g.app && !g.template && g.status !== "installing" && !jobs.some((j) => covers(j, g.node, g.vmid))).map((g) => g.id);
+}

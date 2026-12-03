@@ -219,6 +219,8 @@ export interface Overview {
   profile: Profile;
   /** Dashboard and app updates waiting to be installed (the Updates button shows only when this is above 0). */
   pendingUpdates?: number;
+  /** Apps no backup job covers, by guest id. Missing when the jobs couldn't be read. */
+  unprotected?: string[];
   ts: number;
 }
 

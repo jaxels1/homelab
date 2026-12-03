@@ -4,7 +4,8 @@ import { bytes, pct, plural } from "@/lib/format";
 export interface Insight {
   id: string;
   text: string;
-  action?: { label: string; href?: string; task?: string; guest?: string };
+  /** `focus` scrolls to an element with that id once the machine's details are open. */
+  action?: { label: string; href?: string; task?: string; guest?: string; focus?: string };
 }
 
 /** One suggestion at a time, worked out from what the lab is doing right now. Most urgent first. */
@@ -40,6 +41,16 @@ export function insights(ov: Overview): Insight[] {
     if (!n.online) out.push({ id: `node:${n.name}`, text: `${n.name} isn't answering. Its machines are unreachable until it's back.` });
     else if (n.memTotal && n.memUsed / n.memTotal > 0.9) out.push({ id: `mem:${n.name}`, text: `${n.name} is using ${pct(n.memUsed / n.memTotal)} of its memory. Starting another machine may fail.`, action: { label: "See machines", href: "/machines" } });
   }
+  const bare = (ov.unprotected ?? []).map((id) => ov.guests.find((g) => g.id === id)).filter((g) => !!g);
+  if (bare.length)
+    out.push({
+      id: "nobackup",
+      text:
+        bare.length === 1
+          ? `${bare[0].name} isn't in any nightly backup. If its disk fails, what's inside is gone.`
+          : `${bare[0].name} and ${plural(bare.length - 1, "other app")} aren't in any nightly backup. Switch it on in each app's details.`,
+      action: { label: `Back up ${bare[0].name} nightly`, guest: bare[0].id, focus: "guest-backups" },
+    });
   const stuck = ov.guests.filter((g) => g.onboot && g.status === "stopped" && !g.template);
   if (stuck.length)
     out.push({

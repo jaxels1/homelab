@@ -35,7 +35,7 @@ import { parseUpid, taskTitle } from "@/lib/tasks";
 import { BRAND } from "@/lib/brand";
 import { guestId, hostnameFrom, parseGuestId, type Adapter } from "../adapter";
 import { HttpError, badRequest, conflict, notFound, unsupported } from "../errors";
-import { NIGHTLY_AT, NIGHTLY_ID, NIGHTLY_KEEP, nextVmids, nightlyFor, type BackupJob } from "../backupjobs";
+import { NIGHTLY_AT, NIGHTLY_ID, NIGHTLY_KEEP, nextVmids, nightlyFor, unprotected, type BackupJob } from "../backupjobs";
 import { loadConfig, saveConfig, type ProxmoxConn, type ShareDef } from "../config";
 import { PveClient, type SignedIn } from "./client";
 import * as power from "./power";
@@ -350,6 +350,9 @@ export class RealAdapter implements Adapter {
       capabilities: { powerProfile: canPower, wifi: false, oci: versionAtLeast(version, 9, 1), sensors: false, console: true, embeddedConsole: this.embeddedConsole(), oneClick: this.helperReady() },
       profile,
       pendingUpdates: this.helperReady() ? (appUpdates.schedule(this.localNode()), this.warmBase(), appUpdates.pendingCount()) : 0,
+      unprotected: await this.cached("backupjobs", 60_000, () => this.client.get<BackupJob[]>("/cluster/backup"))
+        .then((jobs) => unprotected(guests, jobs))
+        .catch(() => undefined),
       ts: Math.floor(now),
     };
   }
@@ -782,6 +785,7 @@ export class RealAdapter implements Adapter {
       });
     } else if (list.length) await this.client.put(`/cluster/backup/${NIGHTLY_ID}`, { vmid: list.join(",") });
     else await this.client.del(`/cluster/backup/${NIGHTLY_ID}`);
+    this.cache.delete("backupjobs");
     return nightlyFor(await this.client.get<BackupJob[]>("/cluster/backup"), ref.node, ref.vmid);
   }
 

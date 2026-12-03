@@ -26,12 +26,22 @@ describe("insights", () => {
       nodes: ov.nodes.map((n) => ({ ...n, online: true, memUsed: n.memTotal * 0.5 })),
       tasks: [],
       updates: [],
+      unprotected: [],
       guests: ov.guests.map((g) => ({ ...g, status: "running" as const, cpu: 0.2 })),
       profile: "quiet",
     };
     const list = insights(calm);
     expect(list).toHaveLength(1);
     expect(list[0].id).toBe("calm");
+  });
+
+  it("names apps that no nightly backup covers and opens the first", async () => {
+    const ov = await demo();
+    expect(ov.unprotected?.length).toBeGreaterThan(0);
+    const n = insights(ov).find((i) => i.id === "nobackup");
+    expect(n?.action?.guest).toBe(ov.unprotected![0]);
+    expect(n?.action?.focus).toBe("guest-backups");
+    expect(insights({ ...ov, unprotected: undefined }).some((i) => i.id === "nobackup")).toBe(false);
   });
 
   it("counts consecutive failed backups from the newest", async () => {

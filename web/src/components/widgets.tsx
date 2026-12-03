@@ -431,6 +431,17 @@ function InsightW() {
     if (a.href) router.push(a.href);
     if (a.task) useLive.getState().openActivity(a.task);
     if (a.guest) useLive.getState().openGuest(a.guest);
+    const focus = a.focus;
+    // The sheet loads its sections after it opens, so wait for the target to exist.
+    if (focus) {
+      let tries = 0;
+      const look = () => {
+        const el = document.getElementById(focus);
+        if (el) el.scrollIntoView({ block: "start", behavior: "smooth" });
+        else if (tries++ < 20) setTimeout(look, 100);
+      };
+      setTimeout(look, 150);
+    }
   };
   return (
     <>

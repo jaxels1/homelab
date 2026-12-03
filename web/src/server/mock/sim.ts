@@ -35,7 +35,7 @@ import { findStoreApp } from "../store/casaos";
 import { taskTitle } from "@/lib/tasks";
 import { badRequest, conflict, notFound } from "../errors";
 import { guestId, type Adapter } from "../adapter";
-import { NIGHTLY_AT, NIGHTLY_ID, nextVmids, nightlyFor, type BackupJob } from "../backupjobs";
+import { NIGHTLY_AT, NIGHTLY_ID, nextVmids, nightlyFor, unprotected, type BackupJob } from "../backupjobs";
 
 const GiB = 1024 ** 3;
 const MiB = 1024 ** 2;
@@ -537,6 +537,7 @@ export class DemoLab implements Adapter {
       capabilities: { powerProfile: true, wifi: true, oci: true, sensors: true, console: false, embeddedConsole: true, oneClick: true },
       profile: this.profile,
       pendingUpdates: this.updateItems.length,
+      unprotected: unprotected(guests, this.jobs),
       ts: this.nowSec(),
     };
   }
