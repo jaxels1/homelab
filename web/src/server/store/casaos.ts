@@ -79,6 +79,39 @@ export function storeSizes(category: string, services: number): CatalogApp["reso
   return { light: r(1, 512, 8), standard: r(1, 1024, 8), heavy: r(2, 2048, 16) };
 }
 
+/** Store taglines that are wrong or say nothing to someone new, by store key. */
+const TAGLINES: Record<string, string> = {
+  Bazarr: "Finds and downloads subtitles for the shows and films in Sonarr and Radarr",
+  Prowlarr: "Keeps one list of download sites for Sonarr, Radarr and the rest",
+  Jackett: "Lets Sonarr and Radarr search torrent sites",
+  Twingate: "Reach your network from anywhere without opening ports",
+  FlareSolverr: "Gets past Cloudflare checks for Prowlarr and Jackett",
+  RDTClient: "Sends torrents to Real-Debrid and downloads the results",
+  EmulatorJS: "Play retro console games in your browser",
+};
+
+/**
+ * A short line for the app card: a known fix, else the store's tagline cut to its first sentence,
+ * else the description's first sentence. Exported for tests.
+ */
+export function tagline(key: string, raw: string, description: string | undefined): string {
+  if (TAGLINES[key]) return TAGLINES[key];
+  const first = (s: string, always = false) => {
+    const t = s.trim().replace(/…$/, "");
+    if (t.length <= 100 && !always) return t.replace(/\.$/, "");
+    const m = /^(.{20,}?[.!?])(\s|$)/.exec(t);
+    let cut = m ? m[1] : t;
+    if (cut.length > 110) cut = cut.slice(0, 100).replace(/[\s,;:]+\S*$/, "") + "…";
+    return cut.replace(/\.$/, "");
+  };
+  const shouting = (s: string) => s === s.toUpperCase() && /[A-Z]{4}/.test(s);
+  const fromDesc = description ? first(description, true) : "";
+  let line = raw.trim() && !shouting(raw) ? first(raw) : fromDesc;
+  // Shouting with nothing better to use: read it as a sentence.
+  if (!line && shouting(raw)) line = raw.charAt(0) + raw.slice(1).toLowerCase();
+  return line || "From the CasaOS app store";
+}
+
 /**
  * One store app as a catalog entry, or null when it can't run here (not for PC-style CPUs, or no services).
  * Exported for tests.
@@ -121,7 +154,7 @@ export function fromCompose(key: string, text: string): CatalogApp | null {
   return {
     id: storeId(key),
     name: title,
-    tagline: plain(en(x.tagline as Text)) || "From the CasaOS app store",
+    tagline: tagline(key, plain(en(x.tagline as Text)), description),
     description: description?.slice(0, 600) || title,
     category,
     icon: "box",

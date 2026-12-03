@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { casaosHelperApp, CASAOS_RAW, helperCatalog } from "@/lib/catalog";
-import { fromCompose, plain, storeId, storeSizes } from "./store/casaos";
+import { fromCompose, plain, storeId, storeSizes, tagline } from "./store/casaos";
 
 const COMPOSE = `
 name: upload-assistant
@@ -114,4 +114,25 @@ describe("the helper and store apps", async () => {
     expect(appFor(catalog, "__casaos", "Jellyfin")).toBeUndefined();
     expect(appFor(catalog, "jellyfin")?.name).toBe("Jellyfin");
   });
+});
+
+describe("store taglines", () => {
+  it("fixes known ones, shortens long ones, and fills empty ones from the description", () => {
+    expect(tagline("Bazarr", "Letter generators for Sonarr and Radarr", undefined)).toMatch(/subtitles/);
+    expect(tagline("X", "Grafana is a complete observability stack that allows you to monitor and analyze metrics, logs and traces. It allows you to query.", undefined)).toBe(
+      "Grafana is a complete observability stack that allows you to monitor and analyze metrics, logs and traces",
+    );
+    expect(tagline("X", "", "A proxy that solves challenges. More text here.")).toBe("A proxy that solves challenges");
+    expect(tagline("X", "TAKE YOUR MEDIA ANYWHERE WITH EMBY", "Emby brings your videos together. More.")).toBe("Emby brings your videos together");
+    expect(tagline("X", "TAKE YOUR MEDIA ANYWHERE", undefined)).toBe("Take your media anywhere");
+    expect(tagline("X", "", undefined)).toBe("From the CasaOS app store");
+    expect(tagline("X", "A fancy monitoring tool", undefined)).toBe("A fancy monitoring tool");
+  });
+});
+
+it("cuts a run-on sentence at a word", () => {
+  const long = "The Unifi-controller software is a powerful, enterprise wireless software engine ideal for high-density client deployments requiring low latency.";
+  const t = tagline("X", long, undefined);
+  expect(t.length).toBeLessThanOrEqual(101);
+  expect(t.endsWith("…")).toBe(true);
 });
