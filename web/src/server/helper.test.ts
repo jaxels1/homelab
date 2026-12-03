@@ -64,6 +64,16 @@ describe("chosen passwords", () => {
     expect(catalog.jellyfin.setupWithPassword).toBeUndefined();
   });
 
+  it("tells you how to sign in to every app, and what changes when you skip the password", async () => {
+    const { CATALOG, CATALOG_BY_ID, signInFor } = await import("@/lib/catalog");
+    for (const a of CATALOG) expect(signInFor(a).how.length, a.id).toBeGreaterThan(20);
+    expect(signInFor(CATALOG_BY_ID.filebrowser)).toEqual({ user: "admin", how: "Use the password you chose." });
+    expect(signInFor(CATALOG_BY_ID.filebrowser, true).how).toMatch(/Logs/);
+    expect(signInFor(CATALOG_BY_ID.audiobookshelf).user).toBe("root");
+    // Every app that takes a password says what happens without one.
+    for (const a of CATALOG.filter((x) => x.password)) expect(signInFor(a, true).how, a.id).not.toBe(signInFor(a).how);
+  });
+
   it("checks the password before anything is created", () => {
     expect(h.checkPassword(undefined, catalog.filebrowser)).toBeUndefined();
     expect(h.checkPassword("", catalog.filebrowser)).toBeUndefined();

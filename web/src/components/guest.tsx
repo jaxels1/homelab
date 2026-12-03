@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { api, errHint, errText } from "@/client/api";
 import { Glyph, guestIcon } from "@/client/icons";
 import { guestKind, useLive } from "@/client/store";
+import { CATALOG_BY_ID, signInFor } from "@/lib/catalog";
 import { bytes, duration, gb, pct, plural } from "@/lib/format";
 import type { Guest, LogLine } from "@/lib/types";
 import { LogView } from "./tasks";
@@ -138,6 +139,26 @@ function Launcher({ g }: { g: Guest }) {
           Save link
         </button>
       </form>
+    </div>
+  );
+}
+
+/** The user name and first-sign-in steps for an app from the store, so nobody has to guess admin or root. */
+function SignInHelp({ g }: { g: Guest }) {
+  const app = CATALOG_BY_ID[g.app!.id!];
+  const login = signInFor(app);
+  return (
+    <div className="blk">
+      <h3>Signing in</h3>
+      <p className="sub" style={{ margin: 0 }}>
+        {login.user && (
+          <>
+            User name <b className="mono">{login.user}</b>.{" "}
+          </>
+        )}
+        {login.how}
+        {app.password && " If you skipped the password during install, check Logs below."}
+      </p>
     </div>
   );
 }
@@ -322,6 +343,7 @@ export function GuestSheet() {
               </div>
             </div>
           </div>
+          {show.app?.id && CATALOG_BY_ID[show.app.id] && <SignInHelp g={show} />}
           <Resources key={`${show.id}:${show.cores}:${show.maxmem}`} g={show} />
           <Launcher key={`l:${show.id}`} g={show} />
           <Logs key={`g:${show.id}`} g={show} />

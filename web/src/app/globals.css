@@ -710,3 +710,15 @@ html[data-mode="light"] .w, html[data-mode="light"] .card { box-shadow: inset 0 
 .skipwarn > div { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .skipwarn p { margin: 0; line-height: 1.5; max-width: 62ch; }
 .skipwarn .acts-row { margin-top: 4px; }
+
+.fld small.bad { color: var(--alert); }
+.fld small.good { color: var(--mute); }
+
+.logincard { display: flex; flex-direction: column; gap: 8px; padding: 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--well); }
+.logincard > b { font-weight: 500; }
+.logincard dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; margin: 0; font-size: 13px; }
+.logincard dt { color: var(--mute); }
+.logincard dd { margin: 0; display: flex; gap: 10px; align-items: baseline; min-width: 0; flex-wrap: wrap; }
+.logincard dd .mono, .logincard dd a { overflow-wrap: anywhere; }
+.logincard p { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--ink); max-width: 64ch; }
+.logincard p.muted { color: var(--mute); }

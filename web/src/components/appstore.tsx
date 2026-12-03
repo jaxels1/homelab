@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api, errHint, errText } from "@/client/api";
 import { Glyph } from "@/client/icons";
 import { NO_GUESTS, useLive } from "@/client/store";
-import { CATALOG, CATALOG_BY_ID, CATEGORIES, type CatalogApp, type Category, type Tier } from "@/lib/catalog";
+import { CATALOG, CATALOG_BY_ID, CATEGORIES, signInFor, type CatalogApp, type Category, type Tier } from "@/lib/catalog";
 import { bytes, gb } from "@/lib/format";
 import type { InstallOptions, InstallRequest } from "@/lib/types";
 import { Metal } from "./chrome";
@@ -36,7 +36,65 @@ function AppCard({ a, installed, onOpen }: { a: CatalogApp; installed: number; o
   );
 }
 
-function Installing({ task, app, onDone }: { task: string; app: CatalogApp; onDone: () => void }) {
+/** Where the app is and how to get in: the name to type, and the password chosen during install, shown once. */
+function SignInCard({ app, url, chosen }: { app: CatalogApp; url?: string; chosen: Chosen }) {
+  const [show, setShow] = useState(false);
+  const login = signInFor(app, !!app.password && !chosen.password);
+  const toast = useLive((s) => s.toast);
+  const copy = (text: string, what: string) =>
+    navigator.clipboard?.writeText(text).then(
+      () => toast({ text: `${what} copied` }),
+      () => toast({ text: `Couldn't copy the ${what.toLowerCase()}`, bad: true }),
+    );
+  return (
+    <div className="logincard">
+      <b>How to sign in</b>
+      <dl>
+        {url && (
+          <>
+            <dt>Address</dt>
+            <dd>
+              <a href={url} target="_blank" rel="noreferrer" className="mono">
+                {url}
+              </a>
+            </dd>
+          </>
+        )}
+        {login.user && (
+          <>
+            <dt>User name</dt>
+            <dd>
+              <span className="mono">{login.user}</span>
+              <button type="button" className="linkbtn" onClick={() => copy(login.user!, "User name")}>
+                Copy
+              </button>
+            </dd>
+          </>
+        )}
+        {chosen.password && (
+          <>
+            <dt>Password</dt>
+            <dd>
+              <span className="mono">{show ? chosen.password : "•".repeat(Math.min(chosen.password.length, 16))}</span>
+              <button type="button" className="linkbtn" onClick={() => setShow((v) => !v)}>
+                {show ? "Hide" : "Show"}
+              </button>
+              <button type="button" className="linkbtn" onClick={() => copy(chosen.password!, "Password")}>
+                Copy
+              </button>
+            </dd>
+          </>
+        )}
+      </dl>
+      <p>{login.how}</p>
+      {chosen.password && <p className="muted">The dashboard doesn&apos;t keep this password. Save it in your password manager before you close this.</p>}
+    </div>
+  );
+}
+
+type Chosen = { password?: string };
+
+function Installing({ task, app, chosen, onDone }: { task: string; app: CatalogApp; chosen: Chosen; onDone: () => void }) {
   const { detail, lines, fresh, error } = useTask(task);
   const status = detail?.status ?? "running";
   return (
@@ -53,6 +111,7 @@ function Installing({ task, app, onDone }: { task: string; app: CatalogApp; onDo
       {status === "ok" && (
         <div className="donebox">
           <b>Ready.</b>
+          {!detail?.result?.finishCommand && <SignInCard app={app} url={detail?.result?.url} chosen={chosen} />}
           {detail?.result?.finishCommand && (
             <>
               <span className="sub" style={{ margin: 0 }}>
@@ -90,7 +149,7 @@ function Installing({ task, app, onDone }: { task: string; app: CatalogApp; onDo
   );
 }
 
-function InstallForm({ app, onStarted }: { app: CatalogApp; onStarted: (task: string) => void }) {
+function InstallForm({ app, onStarted }: { app: CatalogApp; onStarted: (task: string, chosen: Chosen) => void }) {
   const guests = useLive((s) => s.overview?.guests) ?? NO_GUESTS;
   const mode = useLive((s) => s.status?.mode);
   const toast = useLive((s) => s.toast);
@@ -125,6 +184,10 @@ function InstallForm({ app, onStarted }: { app: CatalogApp; onStarted: (task: st
   const pw = oneClick ? app.password : undefined;
   const [password, setPassword] = useState("");
   const [showPw, setShowPw] = useState(false);
+  const [password2, setPassword2] = useState("");
+  // Only judge the second box once it's as long as the first, so it doesn't flash red while typing.
+  const pwMismatch = password2.length > 0 && password2.length >= password.length && password2 !== password;
+  const pwMatch = password.length > 0 && password2 === password;
   // A password is required unless the person skips it and confirms the warning.
   const [pwSkip, setPwSkip] = useState<"no" | "asking" | "yes">("no");
 
@@ -170,6 +233,7 @@ function InstallForm({ app, onStarted }: { app: CatalogApp; onStarted: (task: st
     if (usePw && !password) return setErr({ m: `Set a password for ${app.name}, or skip it.` });
     if (usePw && password.length < pw.min) return setErr({ m: `The password needs at least ${pw.min} characters.` });
     if (usePw && !/^[\x20-\x7e]+$/.test(password)) return setErr({ m: "Use only letters, numbers, spaces and keyboard symbols in the password." });
+    if (usePw && password2 !== password) return setErr({ m: "The two passwords don't match. Type the same one in both boxes." });
     const req: InstallRequest = {
       app: app.id,
       name: name.trim(),
@@ -193,7 +257,7 @@ function InstallForm({ app, onStarted }: { app: CatalogApp; onStarted: (task: st
       const r = await api<{ task: string; guest: string }>("/api/install", { body: req });
       toast({ text: `Installing ${req.name}`, action: { label: "Show log", run: () => useLive.getState().openActivity(r.task) } });
       useLive.getState().refresh();
-      onStarted(r.task);
+      onStarted(r.task, { password: req.password });
     } catch (e) {
       setErr({ m: errText(e), h: errHint(e) });
     } finally {
@@ -298,7 +362,7 @@ function InstallForm({ app, onStarted }: { app: CatalogApp; onStarted: (task: st
       )}
       {pw && pwSkip !== "yes" && (
         <div className="form2">
-          <label className="fld wide">
+          <label className="fld">
             <span>{pw.label}</span>
             <input
               type={showPw ? "text" : "password"}
@@ -315,6 +379,33 @@ function InstallForm({ app, onStarted }: { app: CatalogApp; onStarted: (task: st
               minLength={pw.min}
               aria-describedby="pw-help"
             />
+          </label>
+          <label className="fld">
+            <span>Confirm password</span>
+            <input
+              type={showPw ? "text" : "password"}
+              value={password2}
+              onChange={(e) => setPassword2(e.target.value)}
+              autoComplete="new-password"
+              maxLength={128}
+              placeholder="Type it again"
+              spellCheck={false}
+              required
+              aria-invalid={pwMismatch || undefined}
+              aria-describedby="pw2-help"
+            />
+            {pwMismatch && (
+              <small id="pw2-help" className="bad">
+                Doesn&apos;t match yet.
+              </small>
+            )}
+            {pwMatch && (
+              <small id="pw2-help" className="good">
+                Matches.
+              </small>
+            )}
+          </label>
+          <div className="fld wide">
             <small id="pw-help">
               Set for you during install and never saved by the dashboard.{" "}
               <button type="button" className="linkbtn" onClick={() => setShowPw((v) => !v)}>
@@ -329,7 +420,7 @@ function InstallForm({ app, onStarted }: { app: CatalogApp; onStarted: (task: st
                 </>
               )}
             </small>
-          </label>
+          </div>
           {pwSkip === "asking" && (
             <div className="note warn wide skipwarn" role="alertdialog" aria-labelledby="skip-h" aria-describedby="skip-d">
               <CircleAlert size={15} />
@@ -349,6 +440,7 @@ function InstallForm({ app, onStarted }: { app: CatalogApp; onStarted: (task: st
                     onClick={() => {
                       setPwSkip("yes");
                       setPassword("");
+                      setPassword2("");
                       setErr(null);
                     }}
                   >
@@ -498,18 +590,22 @@ function InstallForm({ app, onStarted }: { app: CatalogApp; onStarted: (task: st
 
 function AppSheet({ app, onClose }: { app: CatalogApp | null; onClose: () => void }) {
   const [task, setTask] = useState<string | null>(null);
+  // The chosen password lives only here, in this open sheet, so the finished install can show it once.
+  const [chosen, setChosen] = useState<Chosen>({});
   const oneClick = useLive((s) => !!s.overview?.capabilities.oneClick);
   const [last, setLast] = useState(app);
   if (app && app !== last) {
     setLast(app);
     setTask(null);
+    setChosen({});
   }
+  if (!app && chosen.password) setChosen({});
   const a = app ?? last;
   return (
     <Sheet open={!!app} onClose={onClose} wide title={a?.name ?? ""} sub={a?.tagline} icon={a && <Glyph name={a.icon} size={24} className="glyph xl" />}>
       {a &&
         (task ? (
-          <Installing task={task} app={a} onDone={onClose} />
+          <Installing task={task} app={a} chosen={chosen} onDone={onClose} />
         ) : (
           <>
             <p className="lead" style={{ color: "var(--ink)" }}>
@@ -534,7 +630,14 @@ function AppSheet({ app, onClose }: { app: CatalogApp | null; onClose: () => voi
                 <span>Runs in a small Debian container with Docker inside. {oneClick ? "Docker comes ready, so most of the wait is downloading the app." : "The first start takes a few minutes while Docker installs."}</span>
               </p>
             )}
-            <InstallForm key={a.id} app={a} onStarted={setTask} />
+            <InstallForm
+              key={a.id}
+              app={a}
+              onStarted={(t, c) => {
+                setChosen(c);
+                setTask(t);
+              }}
+            />
           </>
         ))}
     </Sheet>

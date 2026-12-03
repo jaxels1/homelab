@@ -470,6 +470,41 @@ export const CATALOG: CatalogApp[] = [
 export const CATALOG_BY_ID: Record<string, CatalogApp> = Object.fromEntries(CATALOG.map((a) => [a.id, a]));
 
 /**
+ * How to get into each app the first time. `user` is the name to type; `how` explains the rest; `skipped` replaces
+ * `how` for apps that take a password during install when the person chose not to set one.
+ */
+const LOGIN: Record<string, { user?: string; how: string; skipped?: string }> = {
+  jellyfin: { how: "There's no account yet. The first time you open it, a setup screen asks you to make one; that becomes the admin." },
+  immich: { how: "There's no account yet. Click Getting started and make the admin account with your email and a password." },
+  plex: { how: "Sign in with your Plex account from plex.tv. The first person to sign in on your home network claims the server." },
+  audiobookshelf: { user: "root", how: "The first time you open it, it asks you to pick a password for the root user." },
+  filebrowser: { user: "admin", how: "Use the password you chose.", skipped: "File Browser made a random password. Open Logs on the app's page and copy it from there." },
+  syncthing: { how: "There's no sign-in at first. Set a user name and password under Actions, then Settings, then GUI." },
+  pihole: { how: "There's no user name, only the password you chose.", skipped: "Pi-hole made a random password. Open Logs on the app's page and copy it from there." },
+  adguard: { how: "The first time you open it, a setup screen asks you to choose a user name and password." },
+  npm: { user: "admin@example.com", how: "Use the password you chose. You can change the email under your profile after you sign in.", skipped: "Try the default password, changeme, and change it right away. Newer versions ask you to make an account instead." },
+  "wg-easy": { how: "The first time you open it, a setup screen asks you to make the admin account." },
+  "uptime-kuma": { how: "The first time you open it, it asks you to make the admin account." },
+  "home-assistant": { how: "The first time you open it, it asks you to make your account. Setup can take a few minutes on the first start." },
+  vaultwarden: { how: "Make an account in the web vault. Browsers only allow that over HTTPS, so put it behind Nginx Proxy Manager first." },
+  nextcloud: { how: "The first time you open it, it asks you to make the admin account." },
+  "node-red": { how: "There's no sign-in. Anyone on your network can open it, so don't forward its port to the internet." },
+  gitea: { how: "The first time you open it, an install page asks for settings. Make the admin account at the bottom of that page." },
+  crafty: { user: "admin", how: "The password is written to the app's logs. Open Logs on the app's page and copy it." },
+  valheim: { how: "There's no web page. Friends join from Valheim with this app's address and the server password you chose.", skipped: "There's no web page, and no server password. Anyone who finds the address can join." },
+  "minecraft-bedrock": { how: "There's no sign-in. Join from Minecraft with this app's address, port 19132." },
+  openmediavault: { user: "admin", how: "The password is openmediavault. Change it right after you sign in." },
+  truenas: { user: "truenas_admin", how: "Use the password you set in the TrueNAS installer." },
+};
+
+/** How to sign in to an app after installing it, or a plain fallback. */
+export function signInFor(app: CatalogApp, choseNoPassword = false): { user?: string; how: string } {
+  const l = LOGIN[app.id];
+  if (!l) return { how: "Open it and follow its first-run steps to make your account." };
+  return { user: l.user, how: choseNoPassword && l.skipped ? l.skipped : l.how };
+}
+
+/**
  * The shell that sets up an app inside a fresh Debian container: wait for the network, then install Docker and run the
  * app's image with its ports published. Used for `oci` apps, because Proxmox's own app containers are still a preview
  * and many images stop right after starting there. No $, quotes or backticks, since it is pasted into a root shell
