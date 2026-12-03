@@ -74,6 +74,9 @@ await step("force stop shows only while shutting down", async () => {
   await sheet.getByRole("button", { name: "Shut down" }).click();
   await sheet.getByRole("button", { name: /Force stop/ }).click({ timeout: 3000 });
   await sheet.getByText("Stopped", { exact: true }).waitFor({ timeout: 15000 });
+  // The called-off shutdown mustn't raise a failure toast: the person asked for it.
+  await page.waitForTimeout(2500);
+  if (await page.getByText(/called off/).count()) throw new Error("A failure toast showed for the called-off shutdown");
   await page.keyboard.press("Escape");
 });
 

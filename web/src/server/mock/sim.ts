@@ -856,6 +856,17 @@ export class DemoLab implements Adapter {
     if (busy && !cutShort) throw conflict(`${g.name} is busy ${g.status}. Try again in a few seconds.`);
     if (action === "start" && g.status === "running") throw conflict(`${g.name} is already running.`);
     if (action !== "start" && g.status !== "running" && !cutShort) throw conflict(`${g.name} isn't running.`);
+    if (cutShort) {
+      // The shutdown ends now, as Proxmox reports an aborted task.
+      for (const st of this.tasks) {
+        if (st.done || st.task.target !== g.id || !/shutdown$/.test(st.task.type)) continue;
+        const el = this.now() - st.startMs;
+        st.steps = st.steps.filter((s) => s.at <= el);
+        st.durationMs = el;
+        st.fail = "interrupted by signal";
+        st.onDone = undefined;
+      }
+    }
 
     const line = (s: string) => s;
     if (action === "start") {

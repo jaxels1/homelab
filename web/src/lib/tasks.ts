@@ -72,6 +72,7 @@ export function explainFailure(exit: string | undefined): string | undefined {
   if (/permission|not allowed|403|forbidden/.test(e)) return "The dashboard isn't allowed to do that on this server.";
   if (/could not resolve|name resolution|network is unreachable|connection refused|unable to connect|no route to host/.test(e)) return "Couldn't reach the internet or the other machine. Check the network, then try again.";
   if (/already running/.test(e)) return "It was already running.";
+  if (/interrupted by signal|received interrupt/.test(e)) return "It was called off before it finished, by Force stop or from Proxmox.";
   if (/\blocked\b|can.t lock|lock file/.test(e)) return "Something else was already changing this machine. Wait a minute and try again.";
   return undefined;
 }
