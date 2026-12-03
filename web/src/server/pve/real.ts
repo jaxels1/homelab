@@ -32,7 +32,7 @@ import { BRAND } from "@/lib/brand";
 import { guestId, hostnameFrom, parseGuestId, type Adapter } from "../adapter";
 import { HttpError, badRequest, conflict, notFound, unsupported } from "../errors";
 import { loadConfig, saveConfig, type ProxmoxConn, type ShareDef } from "../config";
-import { PveClient } from "./client";
+import { PveClient, type SignedIn } from "./client";
 import * as power from "./power";
 import os from "node:os";
 import http from "node:http";
@@ -132,6 +132,15 @@ function splitTags(t?: string) {
 const jobs: Map<string, Job> = ((globalThis as unknown as { __steroidsJobs?: Map<string, Job> }).__steroidsJobs ??= new Map());
 
 /* ------------------------------------------------------------------ adapter */
+
+/** The helper's sign-in for screens, reused for an hour (Proxmox accepts it for two). */
+let screenSignIn: { at: number; auth: SignedIn } | null = null;
+async function screenAuth(fresh = false): Promise<SignedIn> {
+  if (!fresh && screenSignIn && Date.now() - screenSignIn.at < 60 * 60 * 1000) return screenSignIn.auth;
+  const r = await callHelper<{ ticket: string; csrf: string }>({ op: "screenAuth" }, undefined, 20_000);
+  screenSignIn = { at: Date.now(), auth: { ticket: r.ticket, csrf: r.csrf } };
+  return screenSignIn.auth;
+}
 
 export class RealAdapter implements Adapter {
   readonly mode = "proxmox" as const;
@@ -628,15 +637,28 @@ export class RealAdapter implements Adapter {
   async consoleTicket(ref: GuestRef): Promise<ConsoleTicket> {
     if (!this.embeddedConsole())
       throw unsupported("The screen opens inside the dashboard only when it's installed on the Proxmox node.", "Use the Proxmox page for now.");
-    let r: { port: number | string; ticket: string };
+    type Proxy = { port: number | string; ticket: string };
+    const path = `/nodes/${ref.node}/${ref.type}/${ref.vmid}/vncproxy`;
+    // With the root helper, sign in as the dashboard's user like Proxmox's own page does: its screen connection
+    // doesn't reliably accept API tokens. The front door uses the same sign-in for the connection (via=ticket).
+    const signed = this.helperReady();
+    let r: Proxy;
     try {
-      r = await this.client.post<{ port: number | string; ticket: string }>(`/nodes/${ref.node}/${ref.type}/${ref.vmid}/vncproxy`, { websocket: 1 });
+      if (signed) {
+        try {
+          r = await this.client.postAs<Proxy>(path, { websocket: 1 }, await screenAuth());
+        } catch (e) {
+          if (!(e instanceof HttpError && e.status === 401)) throw e;
+          r = await this.client.postAs<Proxy>(path, { websocket: 1 }, await screenAuth(true));
+        }
+      } else r = await this.client.post<Proxy>(path, { websocket: 1 });
     } catch (e) {
+      console.error(`screen: vncproxy for ${guestId(ref)} failed: ${(e as Error).message}`);
       if (e instanceof HttpError && e.status === 403)
         throw new HttpError(403, "The dashboard isn't allowed to show screens yet.", "Update the dashboard from Settings. The update gives it that permission.");
       throw new HttpError(409, "Couldn't open the screen. Is the machine turned on?", "Start it, then try again.");
     }
-    const q = new URLSearchParams({ port: String(r.port), vncticket: r.ticket });
+    const q = new URLSearchParams({ port: String(r.port), vncticket: r.ticket, via: signed ? "ticket" : "token" });
     return { wsPath: `/console-ws/${ref.node}/${ref.type}/${ref.vmid}?${q}`, password: r.ticket };
   }
 

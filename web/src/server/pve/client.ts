@@ -60,6 +60,12 @@ export function explain(err: unknown, host: string): HttpError {
   return new HttpError(502, `Talking to ${host} failed: ${e?.message ?? "unknown error"}.`);
 }
 
+/** A Proxmox sign-in ticket and its form token. */
+export interface SignedIn {
+  ticket: string;
+  csrf: string;
+}
+
 export class PveClient {
   readonly origin: URL;
   private agent: http.Agent;
@@ -89,7 +95,12 @@ export class PveClient {
     return this.request<T>("DELETE", path, params);
   }
 
-  request<T>(method: "GET" | "POST" | "PUT" | "DELETE", path: string, params?: Params, timeoutMs = 15000): Promise<T> {
+  /** POST as a signed-in Proxmox user (a ticket from the helper) instead of with the API token. */
+  postAs<T>(path: string, params: Params | undefined, as: SignedIn) {
+    return this.request<T>("POST", path, params, 15000, as);
+  }
+
+  request<T>(method: "GET" | "POST" | "PUT" | "DELETE", path: string, params?: Params, timeoutMs = 15000, as?: SignedIn): Promise<T> {
     const q = encode(params);
     const url = new URL(`/api2/json${path}`, this.origin);
     let body: string | undefined;
@@ -103,7 +114,9 @@ export class PveClient {
           method,
           agent: this.agent,
           headers: {
-            Authorization: `PVEAPIToken=${this.conn.tokenId.trim()}=${this.conn.secret.trim()}`,
+            ...(as
+              ? { Cookie: `PVEAuthCookie=${encodeURIComponent(as.ticket)}`, CSRFPreventionToken: as.csrf }
+              : { Authorization: `PVEAPIToken=${this.conn.tokenId.trim()}=${this.conn.secret.trim()}` }),
             Accept: "application/json",
             ...(body !== undefined ? { "Content-Type": "application/x-www-form-urlencoded", "Content-Length": Buffer.byteLength(body) } : {}),
           },

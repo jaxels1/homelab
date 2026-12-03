@@ -9,6 +9,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import http from "node:http";
 import https from "node:https";
+import net from "node:net";
 import path from "node:path";
 import tls from "node:tls";
 import { fileURLToPath } from "node:url";
@@ -105,7 +106,8 @@ function handler(req, res) {
 
 /**
  * Check a console websocket path: /console-ws/{node}/{qemu|lxc}/{vmid}?port=59xx&vncticket=...
- * Returns the Proxmox path to connect to, or null. Strict so nothing else on Proxmox can be reached this way.
+ * Returns the Proxmox path to connect to and how to sign in (via=ticket: the helper's sign-in, otherwise the API
+ * token), or null. Strict so nothing else on Proxmox can be reached this way.
  */
 export function consoleTarget(url) {
   let u;
@@ -121,7 +123,10 @@ export function consoleTarget(url) {
   if (!/^59\d\d$/.test(port)) return null;
   if (!/^PVEVNC:[A-Za-z0-9+/=:._-]{8,2048}$/.test(ticket)) return null;
   const [, node, type, vmid] = m;
-  return `/api2/json/nodes/${node}/${type}/${vmid}/vncwebsocket?port=${port}&vncticket=${encodeURIComponent(ticket)}`;
+  return {
+    path: `/api2/json/nodes/${node}/${type}/${vmid}/vncwebsocket?port=${port}&vncticket=${encodeURIComponent(ticket)}`,
+    via: u.searchParams.get("via") === "ticket" ? "ticket" : "token",
+  };
 }
 
 /** Only a page served by this dashboard may open a console (stops other sites using the sign-in cookie). */
@@ -134,42 +139,94 @@ export function sameOrigin(origin, host) {
   }
 }
 
-function refuse(socket, status, text) {
+function refuse(socket, status, text, why) {
+  console.error(`screen: refused (${status}): ${why}`);
   socket.end(`HTTP/1.1 ${status} ${text}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
 }
 
-/** Join the browser's websocket to the machine's screen on Proxmox, signed with the dashboard's token. */
-export function upgrade(req, socket, head) {
+const HELPER_SOCK = process.env.STEROIDS_HELPER_SOCKET || "/run/pve-dashboard-helper/helper.sock";
+let screenSignIn = null;
+
+/** The root helper's Proxmox sign-in for the dashboard's user (see screenAuth in helper.mjs), kept for an hour. */
+function screenAuth() {
+  if (screenSignIn && Date.now() - screenSignIn.at < 60 * 60 * 1000) return Promise.resolve(screenSignIn.auth);
+  return new Promise((resolve, reject) => {
+    const s = net.connect(HELPER_SOCK);
+    let buf = "";
+    s.setTimeout(20_000, () => s.destroy(new Error("the helper took too long")));
+    s.on("connect", () => s.write(JSON.stringify({ op: "screenAuth" }) + "\n"));
+    s.on("data", (b) => {
+      buf += b;
+      for (const line of buf.split("\n").slice(0, -1)) {
+        let m;
+        try {
+          m = JSON.parse(line);
+        } catch {
+          continue;
+        }
+        if (m.error) return s.destroy(new Error(m.error));
+        if (m.ok && m.ticket && m.csrf) {
+          screenSignIn = { at: Date.now(), auth: { ticket: m.ticket, csrf: m.csrf } };
+          s.end();
+          return resolve(screenSignIn.auth);
+        }
+      }
+    });
+    s.on("error", reject);
+    s.on("close", () => reject(new Error("the helper closed the connection")));
+  });
+}
+
+/** Join the browser's websocket to the machine's screen on Proxmox, signed in as the dashboard. */
+export async function upgrade(req, socket, head) {
   socket.on("error", () => socket.destroy());
   const target = consoleTarget(req.url);
-  if (!target) return refuse(socket, 404, "Not Found");
-  if (!readSession(cookie(req, COOKIE))) return refuse(socket, 401, "Unauthorized");
-  if (!sameOrigin(req.headers.origin, req.headers.host)) return refuse(socket, 403, "Forbidden");
+  if (!target) return refuse(socket, 404, "Not Found", "the address isn't a screen connection");
+  if (!readSession(cookie(req, COOKIE))) return refuse(socket, 401, "Unauthorized", "not signed in to the dashboard");
+  if (!sameOrigin(req.headers.origin, req.headers.host)) return refuse(socket, 403, "Forbidden", `page from ${req.headers.origin} on ${req.headers.host}`);
   const { PVE_HOST, PVE_TOKEN_ID, PVE_TOKEN_SECRET } = process.env;
-  if (!PVE_HOST || !PVE_TOKEN_ID || !PVE_TOKEN_SECRET) return refuse(socket, 503, "Service Unavailable");
+  if (!PVE_HOST || !PVE_TOKEN_ID || !PVE_TOKEN_SECRET) return refuse(socket, 503, "Service Unavailable", "the Proxmox connection isn't set up");
+  let auth;
+  if (target.via === "ticket") {
+    try {
+      const a = await screenAuth();
+      auth = [`Cookie: PVEAuthCookie=${encodeURIComponent(a.ticket)}`];
+    } catch (e) {
+      return refuse(socket, 502, "Bad Gateway", `no sign-in from the helper: ${e.message}`);
+    }
+  } else auth = [`Authorization: PVEAPIToken=${PVE_TOKEN_ID}=${PVE_TOKEN_SECRET}`];
+  if (socket.destroyed) return;
 
   const [host, port = "8006"] = PVE_HOST.split(":");
   const up = tls.connect({ host, port: Number(port), servername: /^[\d.]+$/.test(host) ? undefined : host, rejectUnauthorized: process.env.PVE_INSECURE_TLS !== "true" });
-  up.setTimeout(15_000, () => up.destroy());
-  up.on("error", () => {
-    if (!socket.destroyed) refuse(socket, 502, "Bad Gateway");
+  up.setTimeout(15_000, () => up.destroy(new Error("Proxmox didn't answer")));
+  up.on("error", (e) => {
+    if (!socket.destroyed) refuse(socket, 502, "Bad Gateway", `Proxmox: ${e.message}`);
     up.destroy();
   });
   up.on("secureConnect", () => {
     up.setTimeout(0);
     const lines = [
-      `GET ${target} HTTP/1.1`,
+      `GET ${target.path} HTTP/1.1`,
       `Host: ${PVE_HOST}`,
       "Upgrade: websocket",
       "Connection: Upgrade",
       `Sec-WebSocket-Key: ${req.headers["sec-websocket-key"] || ""}`,
       `Sec-WebSocket-Version: ${req.headers["sec-websocket-version"] || "13"}`,
-      `Authorization: PVEAPIToken=${PVE_TOKEN_ID}=${PVE_TOKEN_SECRET}`,
+      ...auth,
     ];
     const proto = req.headers["sec-websocket-protocol"];
     if (proto && /^[A-Za-z0-9, ._-]+$/.test(proto)) lines.push(`Sec-WebSocket-Protocol: ${proto}`);
     up.write(lines.join("\r\n") + "\r\n\r\n");
     if (head?.length) up.write(head);
+    // Proxmox's answer goes to the browser either way; a refusal is also written to the log, to see why.
+    up.once("data", (d) => {
+      const status = d.toString("latin1").split("\r\n")[0];
+      if (!/^HTTP\/1\.1 101/.test(status)) {
+        console.error(`screen: Proxmox refused (${target.via}): ${status}`);
+        if (/ 401 /.test(status)) screenSignIn = null;
+      }
+    });
     up.pipe(socket);
     socket.pipe(up);
   });

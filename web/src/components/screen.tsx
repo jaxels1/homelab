@@ -43,7 +43,8 @@ export function Screen({ id }: { id: string }) {
     const { default: RFB } = (await import("@novnc/novnc")) as { default: new (el: HTMLElement, url: string, o: object) => Rfb };
     if (signal.aborted || !stage.current) return;
     const url = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${t.wsPath}`;
-    const r = new RFB(stage.current, url, { credentials: { password: t.password } });
+    // Proxmox only accepts screen connections that ask for the "binary" protocol, like its own viewer does.
+    const r = new RFB(stage.current, url, { credentials: { password: t.password }, wsProtocols: ["binary"] });
     r.scaleViewport = true;
     r.focusOnClick = true;
     let gaveUp = false;

@@ -400,6 +400,17 @@ async function installInto(req, log, catalog, state, vmid, args) {
   return { vmid, cloned };
 }
 
+// The dashboard's Proxmox user (install.sh makes it). Fixed here so nothing the dashboard sends can change it.
+const SCREEN_USER = "dashboard@pve";
+
+/** Pick the sign-in and its form token out of perl's output, ignoring any warnings around them. Exported for tests. */
+export function parseScreenAuth(out) {
+  const ticket = /^PVE:dashboard@pve:[A-Za-z0-9+/=:._-]{8,2048}$/m.exec(out)?.[0];
+  const csrf = /^[0-9A-Fa-f]{8}:[A-Za-z0-9+/=]{8,512}$/m.exec(out)?.[0];
+  need(ticket && csrf, "Proxmox didn't hand out a sign-in for the screen.");
+  return { ticket, csrf };
+}
+
 /** Exported for tests. */
 export const ops = {
   async ping() {
@@ -522,6 +533,21 @@ export const ops = {
     log("Downloading and installing the new version. The dashboard restarts when it's done.");
     await run("systemd-run", ["--unit", `pve-dashboard-update-${Date.now()}`, "--collect", "--quiet", "bash", "-c", `curl -fsSL ${RELEASES}/install.sh | bash`]);
     return {};
+  },
+
+  /**
+   * A Proxmox sign-in for the dashboard's own user (never root), used to show a machine's screen. Proxmox's screen
+   * connection doesn't reliably accept API tokens, but it does accept this, like its own web page does. It grants
+   * nothing beyond what the dashboard's token already can, and Proxmox expires it after two hours.
+   */
+  async screenAuth() {
+    const out = await run(
+      "perl",
+      ["-MPVE::AccessControl", "-e", 'my $u = $ARGV[0]; print PVE::AccessControl::assemble_ticket($u), "\\n", PVE::AccessControl::assemble_csrf_prevention_token($u), "\\n";', SCREEN_USER],
+      null,
+      { timeoutMs: 15000 },
+    );
+    return parseScreenAuth(out);
   },
 
   /** Forget a container after the dashboard deleted it, so a later container with the same ID isn't trusted. */
