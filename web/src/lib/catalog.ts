@@ -465,7 +465,7 @@ export const CATALOG_BY_ID: Record<string, CatalogApp> = Object.fromEntries(CATA
  * and many images stop right after starting there. No $, quotes or backticks, since it is pasted into a root shell
  * inside double quotes.
  */
-export function dockerSetup(app: CatalogApp, webPort?: number): string {
+export function dockerSetup(app: CatalogApp, webPort?: number | string): string {
   if (!app.image) return "";
   const ports = app.ports.map((p) => {
     const outside = app.web && p.port === app.web.port && webPort ? webPort : p.port;
@@ -486,6 +486,21 @@ export function dockerSetup(app: CatalogApp, webPort?: number): string {
 
 /** Waits up to 90 seconds for the container's network before the setup downloads anything. */
 export const WAIT_FOR_NETWORK = "timeout 90 sh -c 'until getent hosts get.docker.com >/dev/null; do sleep 2; done'";
+
+/**
+ * What the root helper on the node may run inside each app's container, written to catalog.json at deploy time.
+ * {{WEB_PORT}} is filled in by the helper with a checked number.
+ */
+export function helperCatalog(): Record<string, { name: string; dataPath?: string; webPort?: number; setup: string }> {
+  const out: Record<string, { name: string; dataPath?: string; webPort?: number; setup: string }> = {};
+  for (const app of CATALOG) {
+    if (app.kind === "vm-iso") continue;
+    const inside = app.kind === "oci" ? dockerSetup(app, "{{WEB_PORT}}") : (app.setup ?? "");
+    if (!inside) continue;
+    out[app.id] = { name: app.name, dataPath: app.dataPath, webPort: app.web?.port, setup: `${WAIT_FOR_NETWORK} && ${inside}` };
+  }
+  return out;
+}
 
 export function appUrl(app: CatalogApp, ip: string | undefined, port?: number): string | undefined {
   if (!app.web || !ip) return undefined;

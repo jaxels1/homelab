@@ -22,6 +22,7 @@ import type {
   WifiNetwork,
 } from "@/lib/types";
 import { CATALOG_BY_ID, WAIT_FOR_NETWORK, appUrl, dockerSetup, guessApp, type CatalogApp } from "@/lib/catalog";
+import { callHelper, helperAvailable } from "./helper";
 import { parseUpid, taskTitle } from "@/lib/tasks";
 import { BRAND } from "@/lib/brand";
 import { guestId, hostnameFrom, parseGuestId, type Adapter } from "../adapter";
@@ -29,6 +30,7 @@ import { HttpError, badRequest, conflict, notFound, unsupported } from "../error
 import { loadConfig, saveConfig, type ProxmoxConn, type ShareDef } from "../config";
 import { PveClient } from "./client";
 import * as power from "./power";
+import os from "node:os";
 
 /* ------------------------------------------------------------------ raw API shapes */
 
@@ -346,6 +348,26 @@ export class RealAdapter implements Adapter {
       .catch(() => undefined);
   }
 
+  /** The root helper is there when the dashboard runs on the node itself and the installer set it up. */
+  private helperReady(node?: string): boolean {
+    if (node && node !== os.hostname().split(".")[0]) return false;
+    return power.isLocalHost(this.conn.host) && helperAvailable();
+  }
+
+  private async waitForIp(node: string, vmid: number, gid: string, log: (t: string, p?: number) => void): Promise<string | undefined> {
+    log("Waiting for an address", 0.88);
+    let ip: string | undefined;
+    for (let i = 0; i < 30 && !ip; i++) {
+      ip = await this.lookupIp({ node, type: "lxc", vmid }).catch(() => undefined);
+      if (!ip) await new Promise((r) => setTimeout(r, 1000));
+    }
+    if (ip) {
+      this.ipCache.set(gid, { ip, at: Date.now() });
+      log(`Got address ${ip}`, 0.92);
+    } else log("No address yet. Check your router's DHCP leases if it doesn't show up.", 0.92);
+    return ip;
+  }
+
   private async lookupIp(ref: GuestRef): Promise<string | undefined> {
     const isV4 = (s: string) => /^\d{1,3}(\.\d{1,3}){3}$/.test(s) && !s.startsWith("127.");
     if (ref.type === "lxc") {
@@ -537,6 +559,7 @@ export class RealAdapter implements Adapter {
     if (exit !== "OK") throw new HttpError(502, `Deleting it failed: ${exit}`);
     const id = guestId(ref);
     this.ipCache.delete(id);
+    if (this.helperReady()) await callHelper({ op: "forget", vmid: ref.vmid }).catch(() => {});
     await saveConfig((cf) => {
       delete cf.launchers[id];
     });
@@ -551,6 +574,13 @@ export class RealAdapter implements Adapter {
     if (!st) throw badRequest(`There's no storage called ${pool}.`);
     const base = st.type === "zfspool" ? `/${st.pool ?? pool}` : st.path ? `${st.path}/shares` : null;
     if (!base) throw badRequest(`${pool} is block storage (${st.type}), so it can't hold a shared folder. Pick a ZFS pool or a directory storage.`);
+    if (this.helperReady(node)) {
+      // The helper makes the folder and hands it to the containers, so there's nothing to paste.
+      const r = await callHelper<{ hostPath: string }>({ op: "makeShare", name, storage: pool });
+      const made: ShareDef = { id: `${node}-${name}`, name, node, hostPath: r.hostPath, pool };
+      await saveConfig((c) => c.shares.push(made));
+      return { ...made, mounts: [] };
+    }
     const hostPath = `${base}/${name}`;
     const def: ShareDef = { id: `${node}-${name}`, name, node, hostPath, pool };
     await saveConfig((c) => c.shares.push(def));
@@ -568,11 +598,15 @@ export class RealAdapter implements Adapter {
     const share = (await this.shares(ov.guests)).find((s) => s.id === shareId);
     if (!share) throw notFound("That shared folder no longer exists.");
     if (share.node !== ref.node) throw badRequest(`${share.name} lives on ${share.node}. Pick an app on the same machine.`);
-    const cfgPath = `/nodes/${ref.node}/lxc/${ref.vmid}/config`;
-    const c = await this.client.get<Record<string, unknown>>(cfgPath);
-    let i = 0;
-    while (c[`mp${i}`] !== undefined) i++;
-    await this.client.put(cfgPath, { [`mp${i}`]: `${share.hostPath},mp=${path}` });
+    if (this.helperReady(ref.node)) {
+      await callHelper({ op: "attachShare", vmid: ref.vmid, name: share.name, path });
+    } else {
+      const cfgPath = `/nodes/${ref.node}/lxc/${ref.vmid}/config`;
+      const c = await this.client.get<Record<string, unknown>>(cfgPath);
+      let i = 0;
+      while (c[`mp${i}`] !== undefined) i++;
+      await this.client.put(cfgPath, { [`mp${i}`]: `${share.hostPath},mp=${path}` });
+    }
     this.cache.delete("ctcfg");
     const g = ov.guests.find((x) => x.id === guestId(ref));
     return { needsRestart: g?.status === "running" };
@@ -762,8 +796,40 @@ export class RealAdapter implements Adapter {
       } else log(`Using ${debian.template}`, 0.3);
     }
 
-    log(`Creating container ${vmid} on ${req.storage} (${req.diskGB} GB)`, 0.45);
     const share = req.share ? (await this.shares((await this.overview()).guests)).find((s) => s.id === req.share!.id) : undefined;
+
+    // On the node, the root helper does the root-only parts, so the install finishes with no pasted command.
+    if (this.helperReady(node)) {
+      log(`Creating container ${vmid} on ${req.storage} (${req.diskGB} GB)`, 0.45);
+      let p = 0.45;
+      await callHelper(
+        {
+          op: "install",
+          appId: app.id,
+          vmid,
+          hostname,
+          ostemplate,
+          storage: req.storage,
+          diskGB: req.diskGB,
+          cores: req.cores,
+          memoryMB: req.memoryMB,
+          onboot: !!req.onboot,
+          bridge,
+          ip: req.ip || undefined,
+          gateway: req.gateway || undefined,
+          webPort: req.webPort,
+          share: share ? { name: share.name, path: req.share!.path } : undefined,
+        },
+        (l) => log(l, (p = Math.min(0.85, p + 0.004))),
+      );
+      const ipNow = await this.waitForIp(node, vmid, gid, log);
+      const readyUrl = appUrl(app, ipNow, req.webPort);
+      if (readyUrl) await this.setLauncher(parseGuestId(gid)!, readyUrl);
+      log(readyUrl ? `Ready at ${readyUrl}` : `${app.name} is running.`, 1);
+      return { guest: gid, url: readyUrl };
+    }
+
+    log(`Creating container ${vmid} on ${req.storage} (${req.diskGB} GB)`, 0.45);
     const createParams: Record<string, string | number> = {
       vmid,
       hostname,
@@ -797,17 +863,7 @@ export class RealAdapter implements Adapter {
     const st = await c.get<{ status: string }>(`/nodes/${node}/lxc/${vmid}/status/current`).catch(() => null);
     if (st && st.status !== "running") throw new HttpError(502, `${req.name} started and then stopped right away.`, "Open its Logs, or start it from the Proxmox page to see the error.");
 
-    log("Waiting for an address", 0.85);
-    let ip: string | undefined;
-    for (let i = 0; i < 30 && !ip; i++) {
-      ip = await this.lookupIp({ node, type: "lxc", vmid }).catch(() => undefined);
-      if (!ip) await new Promise((r) => setTimeout(r, 1000));
-    }
-    if (ip) {
-      this.ipCache.set(gid, { ip, at: Date.now() });
-      log(`Got address ${ip}`, 0.9);
-    } else log("No address yet. Check your router's DHCP leases if it doesn't show up.", 0.9);
-
+    const ip = await this.waitForIp(node, vmid, gid, log);
     const url = appUrl(app, ip, req.webPort);
     if (url) await this.setLauncher(parseGuestId(gid)!, url);
 

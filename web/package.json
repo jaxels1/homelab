@@ -7,6 +7,7 @@
     "demo": "node scripts/dev-demo.mjs",
     "deploy": "node scripts/deploy.mjs",
     "undeploy": "node scripts/deploy.mjs --uninstall",
+    "release": "node scripts/release.mjs",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",

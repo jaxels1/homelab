@@ -31,14 +31,38 @@ command -v pveum >/dev/null || fail "This isn't a Proxmox VE node (pveum is miss
 PRIVS=$(tr -d ' \r\n' < "$SRC/privs.txt")
 
 # ---------- Node.js ----------
-node_major() { node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0; }
-if [ "$(node_major)" -lt 20 ]; then
-  say "Installing Node.js from Debian"
-  apt-get update -qq
-  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nodejs >/dev/null
+# Debian's own Node.js when it's new enough (Proxmox 9 ships 20). Otherwise (Proxmox 8 ships 18) a private copy of
+# the official Node.js 22 build in /opt/pve-dashboard-node, checked against nodejs.org's published checksums.
+NODE_DIR=/opt/$NAME-node
+node_major() { "$1" -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0; }
+NODE_BIN=""
+if [ -x "$NODE_DIR/bin/node" ] && [ "$(node_major "$NODE_DIR/bin/node")" -ge 20 ]; then
+  NODE_BIN=$NODE_DIR/bin/node
+else
+  if [ "$(node_major node)" -lt 20 ]; then
+    say "Installing Node.js from Debian"
+    apt-get update -qq || true
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nodejs >/dev/null 2>&1 || true
+  fi
+  if [ "$(node_major node)" -ge 20 ]; then
+    NODE_BIN=$(command -v node)
+  else
+    case "$(uname -m)" in x86_64) ARCH=x64 ;; aarch64) ARCH=arm64 ;; *) fail "This CPU type ($(uname -m)) isn't supported." ;; esac
+    say "Debian's Node.js is too old, so downloading Node.js 22 from nodejs.org"
+    BASE=https://nodejs.org/dist/latest-v22.x
+    TMPN=$(mktemp -d)
+    curl -fsSL "$BASE/SHASUMS256.txt" -o "$TMPN/SHASUMS256.txt"
+    FILE=$(grep -oE "node-v[0-9.]+-linux-$ARCH\.tar\.xz" "$TMPN/SHASUMS256.txt" | head -1)
+    [ -n "$FILE" ] || fail "Couldn't find a Node.js 22 download for $ARCH."
+    curl -fsSL "$BASE/$FILE" -o "$TMPN/$FILE"
+    (cd "$TMPN" && grep " $FILE\$" SHASUMS256.txt | sha256sum -c --quiet -) || fail "The Node.js download didn't match its checksum."
+    rm -rf "$NODE_DIR" && mkdir -p "$NODE_DIR"
+    tar -xJf "$TMPN/$FILE" -C "$NODE_DIR" --strip-components=1
+    rm -rf "$TMPN"
+    NODE_BIN=$NODE_DIR/bin/node
+  fi
 fi
-[ "$(node_major)" -ge 20 ] || fail "Node.js 20 or newer is needed, and Debian's package is older. Install it from nodesource.com, then run this again."
-NODE_BIN=$(command -v node)
+[ "$(node_major "$NODE_BIN")" -ge 20 ] || fail "Node.js 20 or newer is needed."
 
 # ---------- service user and files ----------
 id "$NAME" >/dev/null 2>&1 || useradd --system --home-dir "$STATE_DIR" --no-create-home --shell /usr/sbin/nologin "$NAME"
@@ -47,7 +71,8 @@ say "Copying the app to $APP_DIR"
 systemctl stop "$NAME" 2>/dev/null || true
 rm -rf "$APP_DIR.new"
 mkdir -p "$APP_DIR.new"
-cp -a "$SRC/app" "$SRC/serve.mjs" "$SRC/prestart.sh" "$SRC/uninstall.sh" "$APP_DIR.new/"
+[ -f "$SRC/helper.mjs" ] && [ -f "$SRC/catalog.json" ] || fail "helper.mjs or catalog.json is missing from the bundle."
+cp -a "$SRC/app" "$SRC/serve.mjs" "$SRC/prestart.sh" "$SRC/uninstall.sh" "$SRC/helper.mjs" "$SRC/catalog.json" "$APP_DIR.new/"
 chown -R root:root "$APP_DIR.new"
 chmod -R u=rwX,go=rX "$APP_DIR.new"
 chmod 0755 "$APP_DIR.new/prestart.sh" "$APP_DIR.new/uninstall.sh"
@@ -134,7 +159,43 @@ CapabilityBoundingSet=
 WantedBy=multi-user.target
 EOF
 
+# The root helper: does the few things Proxmox only lets root do (Docker support and shared folders for app
+# containers, and running an app's setup inside its container), for the dashboard only, through a socket only the
+# pve-dashboard group can open. What it may run comes from $APP_DIR/catalog.json, which only root can change.
+cat > /etc/systemd/system/$NAME-helper.service <<EOF
+[Unit]
+Description=Root helper for the home dashboard
+After=pve-cluster.service
+
+[Service]
+User=root
+Group=$NAME
+ExecStart=$NODE_BIN $APP_DIR/helper.mjs
+WorkingDirectory=$APP_DIR
+RuntimeDirectory=$NAME-helper
+RuntimeDirectoryMode=0750
+StateDirectory=$NAME-helper
+StateDirectoryMode=0700
+UMask=0077
+Restart=always
+RestartSec=3
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+# ---------- firewall ----------
+# Allow the dashboard's port on this node. Harmless while the firewall is off, and keeps working if it's turned on.
+NODE_NAME=$(hostname)
+if ! pvesh get "/nodes/$NODE_NAME/firewall/rules" --output-format json 2>/dev/null | grep -q '"comment":"pve-dashboard"'; then
+  pvesh create "/nodes/$NODE_NAME/firewall/rules" --type in --action ACCEPT --proto tcp --dport "$PORT" --enable 1 --comment pve-dashboard >/dev/null 2>&1 \
+    || echo "Couldn't add a firewall rule for port $PORT. If the page doesn't load, allow it under node > Firewall."
+fi
+
 systemctl daemon-reload
+systemctl enable "$NAME-helper" >/dev/null
+systemctl restart "$NAME-helper"
 systemctl enable --now "$NAME" >/dev/null
 say "Starting"
 up=0
@@ -149,7 +210,4 @@ echo
 say "Done. Open https://${ADDR:-this-node}:$PORT"
 echo "Sign in with your Proxmox login (root@pam or any account with VM.PowerMgmt on /)."
 echo "The certificate is the same one the Proxmox web interface uses, so your browser asks once."
-if pve-firewall status 2>/dev/null | grep -q "enabled/running"; then
-  echo "The Proxmox firewall is on. If the page doesn't load, allow TCP $PORT on this node (Datacenter > Firewall, or node > Firewall)."
-fi
 echo "To remove it: bash $APP_DIR/uninstall.sh"

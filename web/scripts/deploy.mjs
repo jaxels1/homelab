@@ -9,7 +9,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const web = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
@@ -37,7 +37,7 @@ if (flag("--uninstall")) {
   });
 } else main();
 
-function main() {
+async function main() {
 const npm = process.platform === "win32" ? "npm.cmd" : "npm";
 if (!flag("--skip-build")) {
   console.log("Building…");
@@ -65,7 +65,7 @@ for (const name of readdirSync(path.join(stage, "app"))) {
 }
 
 // Shell scripts must have Unix line endings whatever git did to them.
-for (const f of ["install.sh", "uninstall.sh", "prestart.sh", "serve.mjs"]) {
+for (const f of ["install.sh", "uninstall.sh", "prestart.sh", "serve.mjs", "helper.mjs", "get.sh"]) {
   const text = readFileSync(path.join(web, "deploy", f), "utf8").replace(/\r\n/g, "\n");
   writeFileSync(path.join(stage, f), text);
 }
@@ -76,6 +76,10 @@ const block = /DASHBOARD_PRIVS = \[([\s\S]*?)\]/.exec(access)?.[1] ?? "";
 const privs = [...block.matchAll(/"([A-Za-z.]+)"/g)].map((m) => m[1]);
 if (privs.length < 5) throw new Error("Couldn't read DASHBOARD_PRIVS from src/lib/access.ts.");
 writeFileSync(path.join(stage, "privs.txt"), privs.join(",") + "\n");
+
+// What the root helper may run inside each app's container. Node strips the TypeScript types itself.
+const { helperCatalog } = await import(pathToFileURL(path.join(web, "src", "lib", "catalog.ts")).href);
+writeFileSync(path.join(stage, "catalog.json"), JSON.stringify(helperCatalog(), null, 1));
 
 // A last check that nothing secret slipped in.
 const leaks = [];

@@ -444,7 +444,7 @@ function AppSheet({ app, onClose }: { app: CatalogApp | null; onClose: () => voi
             {a.kind !== "vm-iso" && (
               <p className="note">
                 <Info size={15} />
-                <span>Runs in a small Debian container with Docker inside. After it&apos;s created you paste one command into the Proxmox shell to finish.</span>
+                <span>Runs in a small Debian container with Docker inside. The first start takes a few minutes while Docker installs.</span>
               </p>
             )}
             <InstallForm key={a.id} app={a} onStarted={setTask} />
