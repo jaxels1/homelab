@@ -15,3 +15,11 @@ export const POST = route(async (req) => {
   if (typeof b.storage !== "string" || !/^[A-Za-z][A-Za-z0-9._-]{0,63}$/.test(b.storage)) throw badRequest("Pick where to keep the backup.");
   return (await getAdapter()).backupNow(guestRef(b.id), b.storage);
 });
+
+/** Add a machine to the dashboard's nightly backup job, or take it out. */
+export const PUT = route(async (req) => {
+  const b = await readJson<{ id: string; on: boolean; storage: string }>(req);
+  if (typeof b.on !== "boolean") throw badRequest("Say whether nightly backups should be on.");
+  if (typeof b.storage !== "string" || !/^[A-Za-z][A-Za-z0-9._-]{0,63}$/.test(b.storage)) throw badRequest("Pick where to keep the backups.");
+  return (await getAdapter()).setNightly(guestRef(b.id), b.on, b.storage);
+});

@@ -8,9 +8,17 @@ import { GuestGlyph } from "@/client/icons";
 import { guestKind, useLive } from "@/client/store";
 import { CATALOG_BY_ID, signInFor } from "@/lib/catalog";
 import { ago, bytes, duration, gb, pct, plural } from "@/lib/format";
-import type { BackupsView, Guest, LogLine } from "@/lib/types";
+import type { BackupsView, Guest, LogLine, Nightly } from "@/lib/types";
 import { LogView, useTask } from "./tasks";
-import { Meter, Sheet, Spinner } from "./ui";
+import { Meter, Sheet, Spinner, Switch } from "./ui";
+
+/** "02:00" as "every night at 2:00 AM"; other Proxmox calendar texts are shown as they are. */
+function scheduleText(s: string | undefined): string {
+  const m = /^(?:daily\s+)?(\d{1,2}):(\d{2})$/.exec((s ?? "").trim());
+  if (!m) return s ? `on the schedule "${s}"` : "on a schedule";
+  const h = Number(m[1]);
+  return `every night at ${((h + 11) % 12) + 1}:${m[2]} ${h < 12 ? "AM" : "PM"}`;
+}
 
 export const STATUS_TEXT: Record<Guest["status"], string> = {
   running: "Running",
@@ -194,6 +202,7 @@ function Backups({ g }: { g: Guest }) {
   const [target, setTarget] = useState("");
   const [task, setTask] = useState<string | null>(null);
   const [all, setAll] = useState(false);
+  const [nightBusy, setNightBusy] = useState(false);
   const followed = useTask(task);
   const load = useCallback(() => {
     api<BackupsView>(`/api/guests/backups?id=${encodeURIComponent(g.id)}`)
@@ -224,6 +233,21 @@ function Backups({ g }: { g: Guest }) {
       toast({ text: `Backing up ${g.name}`, sub: "It keeps running while it's copied.", action: { label: "Show log", run: () => useLive.getState().openActivity(r.task) } });
     } catch (e) {
       setErr([errText(e), errHint(e)].filter(Boolean).join(" "));
+    }
+  };
+
+  const setNightly = async (on: boolean) => {
+    if (!view) return;
+    setErr(null);
+    setNightBusy(true);
+    try {
+      const n = await api<Nightly>("/api/guests/backups", { method: "PUT", body: { id: g.id, on, storage: view.nightly.storage ?? target } });
+      setView((v) => (v ? { ...v, nightly: n } : v));
+      toast({ text: on ? `${g.name} will be backed up every night` : `${g.name} is out of the nightly backups` });
+    } catch (e) {
+      setErr([errText(e), errHint(e)].filter(Boolean).join(" "));
+    } finally {
+      setNightBusy(false);
     }
   };
 
@@ -262,6 +286,25 @@ function Backups({ g }: { g: Guest }) {
           </div>
         </div>
       )}
+      {view &&
+        view.targets.length > 0 &&
+        (view.nightly.on && !view.nightly.ours ? (
+          <p className="sub">
+            Also backed up {scheduleText(view.nightly.schedule)} by a backup job set up in Proxmox{view.nightly.storage ? `, to ${view.nightly.storage}` : ""}.
+          </p>
+        ) : (
+          <div className="trow2" style={{ marginTop: 8 }}>
+            <div className="tt2">
+              <b>Back up every night</b>
+              <small>
+                {view.nightly.on
+                  ? `${scheduleText(view.nightly.schedule).replace(/^e/, "E")}, to ${view.nightly.storage}. Keeps the newest ${view.nightly.keep ?? 7}; older ones are removed.`
+                  : `At 2:00 AM, to ${view.nightly.storage ?? target}. Keeps the newest ${view.nightly.keep ?? 7} copies.`}
+              </small>
+            </div>
+            {nightBusy ? <Spinner size={14} /> : <Switch on={view.nightly.on} onChange={setNightly} label={`Back up ${g.name} every night`} />}
+          </div>
+        ))}
       {err && <p className="err">{err}</p>}
       {shown && shown.length > 0 && (
         <div className="trows">

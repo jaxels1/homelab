@@ -128,6 +128,17 @@ describe("demo lab", () => {
     expect(after.backups[0].notes).toBe("From the dashboard");
   });
 
+  it("adds machines to its own nightly job and leaves Proxmox's alone", async () => {
+    const lab = new DemoLab(clock().now);
+    const home = { node: "pve-home", type: "lxc" as const, vmid: 104 };
+    const attic = { node: "pve-attic", type: "lxc" as const, vmid: 106 };
+    expect((await lab.backups(home)).nightly).toMatchObject({ on: true, ours: false });
+    await expect(lab.setNightly(home, false, "local")).rejects.toThrow(/made in Proxmox/);
+    expect((await lab.backups(attic)).nightly.on).toBe(false);
+    expect(await lab.setNightly(attic, true, "local")).toMatchObject({ on: true, ours: true, schedule: "02:00" });
+    expect(await lab.setNightly(attic, false, "local")).toMatchObject({ on: false });
+  });
+
   it("returns an hour of history ending now", async () => {
     const lab = new DemoLab(clock().now);
     const h = await lab.history("pve-home", "hour");

@@ -119,6 +119,19 @@ export interface BackupsView {
   backups: Backup[];
   /** Pools on the machine's node that can hold backups, most free space first. */
   targets: { id: string; name: string; free: number; atRisk?: boolean }[];
+  /** Whether a scheduled backup job includes this machine. */
+  nightly: Nightly;
+}
+
+export interface Nightly {
+  on: boolean;
+  /** True when the dashboard's own job covers it (so the dashboard can switch it off). */
+  ours: boolean;
+  /** Proxmox calendar text, like `02:00` or `sun 01:00`. */
+  schedule?: string;
+  storage?: string;
+  /** How many copies the dashboard's job keeps per machine. */
+  keep?: number;
 }
 
 export type DiskHealth = "ok" | "warning" | "failed" | "unknown";

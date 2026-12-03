@@ -6,6 +6,7 @@
 import type {
   Backup,
   BackupsView,
+  Nightly,
   ConsoleTicket,
   Disk,
   Guest,
@@ -34,6 +35,7 @@ import { findStoreApp } from "../store/casaos";
 import { taskTitle } from "@/lib/tasks";
 import { badRequest, conflict, notFound } from "../errors";
 import { guestId, type Adapter } from "../adapter";
+import { NIGHTLY_AT, NIGHTLY_ID, nextVmids, nightlyFor, type BackupJob } from "../backupjobs";
 
 const GiB = 1024 ** 3;
 const MiB = 1024 ** 2;
@@ -172,6 +174,8 @@ export class DemoLab implements Adapter {
   private pid = 0x4a10;
   /** Saved copies by guest id, filled with a few nightly ones the first time a machine is asked about. */
   private backupsBy = new Map<string, Backup[]>();
+  /** Scheduled backup jobs: one made "in Proxmox" for every machine on pve-home, and the dashboard's own once it's used. */
+  private jobs: BackupJob[] = [{ id: "backup-6f1c2a", all: 1, node: "pve-home", schedule: "03:00", storage: "local", enabled: 1 }];
 
   constructor(now: () => number = Date.now) {
     this.now = now;
@@ -606,7 +610,7 @@ export class DemoLab implements Adapter {
       const night = Math.floor(this.nowSec() / 86400) * 86400 - 5 * 3600;
       const size = this.backupSize(g);
       const list: Backup[] = [];
-      if (pools.length && !g.template)
+      if (pools.length && !g.template && nightlyFor(this.jobs, g.node, g.vmid).on)
         for (const k of [1, 2, 3])
           list.push({
             volid: `${pools[0].name}:backup/vzdump-${g.type}-${g.vmid}-night-${k}.tar.zst`,
@@ -620,7 +624,24 @@ export class DemoLab implements Adapter {
     return {
       backups: [...(this.backupsBy.get(g.id) ?? [])].sort((a, b) => b.time - a.time),
       targets: pools.map((p) => ({ id: p.name, name: p.name, free: p.total - p.used, atRisk: p.atRisk })).sort((a, b) => b.free - a.free),
+      nightly: nightlyFor(this.jobs, g.node, g.vmid),
     };
+  }
+
+  async setNightly(ref: GuestRef, on: boolean, storage: string): Promise<Nightly> {
+    this.tick();
+    const g = this.guest(ref);
+    const now = nightlyFor(this.jobs, g.node, g.vmid);
+    if (now.on && !now.ours) throw badRequest("A backup job made in Proxmox already includes this machine.", "Change it in Proxmox under Datacenter, then Backup.");
+    if (now.on === on) return now;
+    const mine = this.jobs.find((j) => j.id === NIGHTLY_ID);
+    const where = mine?.storage ?? storage;
+    if (on && !this.backupPools(g.node).some((p) => p.name === where))
+      throw badRequest(`Nightly backups go to ${where}, which ${g.node} can't use for backups.`, "Back this one up with Back up now instead.");
+    const list = nextVmids(mine, g.vmid, on);
+    this.jobs = this.jobs.filter((j) => j.id !== NIGHTLY_ID);
+    if (list.length) this.jobs.push({ id: NIGHTLY_ID, schedule: NIGHTLY_AT, storage: where, vmid: list.join(","), enabled: 1 });
+    return nightlyFor(this.jobs, g.node, g.vmid);
   }
 
   async backupNow(ref: GuestRef, storage: string): Promise<{ task: string }> {

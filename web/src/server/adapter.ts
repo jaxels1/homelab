@@ -1,5 +1,6 @@
 import type {
   BackupsView,
+  Nightly,
   ConsoleTicket,
   GuestAction,
   GuestRef,
@@ -31,6 +32,8 @@ export interface Adapter {
   backups(ref: GuestRef): Promise<BackupsView>;
   /** Save a copy of a machine now, while it keeps running. */
   backupNow(ref: GuestRef, storage: string): Promise<{ task: string }>;
+  /** Add the machine to, or take it out of, the dashboard's nightly backup job. */
+  setNightly(ref: GuestRef, on: boolean, storage: string): Promise<Nightly>;
   guestLogs(ref: GuestRef): Promise<{ lines: LogLine[]; source: string }>;
   /** A one-time pass to show a machine's screen inside the dashboard (through the front door on the node). */
   consoleTicket(ref: GuestRef): Promise<ConsoleTicket>;

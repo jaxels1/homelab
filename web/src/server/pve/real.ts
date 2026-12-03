@@ -2,6 +2,7 @@ import "server-only";
 import type {
   Backup,
   BackupsView,
+  Nightly,
   ConsoleTicket,
   Disk,
   Guest,
@@ -34,6 +35,7 @@ import { parseUpid, taskTitle } from "@/lib/tasks";
 import { BRAND } from "@/lib/brand";
 import { guestId, hostnameFrom, parseGuestId, type Adapter } from "../adapter";
 import { HttpError, badRequest, conflict, notFound, unsupported } from "../errors";
+import { NIGHTLY_AT, NIGHTLY_ID, NIGHTLY_KEEP, nextVmids, nightlyFor, type BackupJob } from "../backupjobs";
 import { loadConfig, saveConfig, type ProxmoxConn, type ShareDef } from "../config";
 import { PveClient, type SignedIn } from "./client";
 import * as power from "./power";
@@ -741,10 +743,46 @@ export class RealAdapter implements Adapter {
           .catch((): Backup[] => []),
       ),
     );
+    // Reading jobs needs Sys.Audit on /; without it the section just offers the switch.
+    const jobs = await this.client.get<BackupJob[]>("/cluster/backup").catch((): BackupJob[] => []);
     return {
       backups: lists.flat().sort((a, b) => b.time - a.time),
       targets: pools.map((p) => ({ id: p.name, name: p.name, free: p.total - p.used, atRisk: p.atRisk })).sort((a, b) => b.free - a.free),
+      nightly: nightlyFor(jobs, ref.node, ref.vmid),
     };
+  }
+
+  async setNightly(ref: GuestRef, on: boolean, storage: string): Promise<Nightly> {
+    const jobs = await this.client.get<BackupJob[]>("/cluster/backup");
+    const now = nightlyFor(jobs, ref.node, ref.vmid);
+    if (now.on && !now.ours)
+      throw badRequest("A backup job made in Proxmox already includes this machine.", "Change it in Proxmox under Datacenter, then Backup.");
+    if (now.on === on) return now;
+    const mine = jobs.find((j) => j.id === NIGHTLY_ID);
+    const list = nextVmids(mine, ref.vmid, on);
+    if (on) {
+      // The job keeps one storage for every machine, so a machine joins only where that storage takes backups.
+      const where = mine?.storage ?? storage;
+      const { targets } = await this.backups(ref);
+      if (!targets.some((t) => t.name === where))
+        throw badRequest(`Nightly backups go to ${where}, which ${ref.node} can't use for backups.`, "Back this one up with Back up now instead.");
+    }
+    if (!mine) {
+      await this.client.post("/cluster/backup", {
+        id: NIGHTLY_ID,
+        schedule: NIGHTLY_AT,
+        storage,
+        vmid: list.join(","),
+        mode: "snapshot",
+        compress: "zstd",
+        enabled: 1,
+        "prune-backups": `keep-last=${NIGHTLY_KEEP}`,
+        "notes-template": "{{guestname}}, nightly",
+        comment: "Made by the Homelab dashboard",
+      });
+    } else if (list.length) await this.client.put(`/cluster/backup/${NIGHTLY_ID}`, { vmid: list.join(",") });
+    else await this.client.del(`/cluster/backup/${NIGHTLY_ID}`);
+    return nightlyFor(await this.client.get<BackupJob[]>("/cluster/backup"), ref.node, ref.vmid);
   }
 
   async backupNow(ref: GuestRef, storage: string): Promise<{ task: string }> {
