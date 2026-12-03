@@ -55,10 +55,10 @@ export function SignIn({ node, next }: { node?: string; next: string }) {
             </span>
           </div>
           <h1>Sign in</h1>
-          <p className="lead">Use your Proxmox login, the same one as the web interface on port 8006.</p>
+          <p className="lead">Use the same user and password as the Proxmox web page. Leave the user empty to sign in as root.</p>
           <label className="fld">
             <span>User</span>
-            <input className="mono" value={user} onChange={(e) => setUser(e.target.value)} placeholder="root@pam" spellCheck={false} autoComplete="username" />
+            <input className="mono" value={user} onChange={(e) => setUser(e.target.value)} placeholder="root" spellCheck={false} autoComplete="username" />
           </label>
           <label className="fld">
             <span>Password</span>

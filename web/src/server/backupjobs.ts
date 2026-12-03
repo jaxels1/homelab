@@ -52,5 +52,7 @@ export function nextVmids(job: BackupJob | undefined, vmid: number, on: boolean)
 
 /** Apps that no enabled backup job covers, by guest id. */
 export function unprotected(guests: { id: string; node: string; vmid: number; template?: boolean; app?: unknown; status: string }[], jobs: BackupJob[]): string[] {
+  // A job that backs up a Proxmox pool may cover any of them; rather say nothing than something wrong.
+  if (jobs.some((j) => j.pool && j.enabled !== 0 && j.enabled !== false)) return [];
   return guests.filter((g) => g.app && !g.template && g.status !== "installing" && !jobs.some((j) => covers(j, g.node, g.vmid))).map((g) => g.id);
 }

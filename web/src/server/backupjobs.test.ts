@@ -28,3 +28,16 @@ describe("backup jobs", () => {
     expect(nextVmids({ id: NIGHTLY_ID, vmid: "104" }, 104, true)).toEqual(["104"]);
   });
 });
+
+describe("apps without a backup", () => {
+  const guests = [
+    { id: "a", node: "pve", vmid: 100, app: {}, status: "running" },
+    { id: "b", node: "pve", vmid: 101, app: {}, status: "running" },
+    { id: "c", node: "pve", vmid: 102, status: "running" },
+  ];
+  it("lists apps no job covers, and says nothing when a pool job might", async () => {
+    const { unprotected } = await import("./backupjobs");
+    expect(unprotected(guests, [{ id: "x", vmid: "100" }])).toEqual(["b"]);
+    expect(unprotected(guests, [{ id: "x", vmid: "100" }, { id: "y", pool: "media" }])).toEqual([]);
+  });
+});
