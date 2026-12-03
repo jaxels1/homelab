@@ -22,6 +22,8 @@ export interface Adapter {
   guestAction(ref: GuestRef, action: GuestAction): Promise<{ task: string }>;
   setResources(ref: GuestRef, cores: number, memoryMB: number): Promise<{ needsRestart: boolean }>;
   setLauncher(ref: GuestRef, url: string | null): Promise<void>;
+  /** Stop and delete an app the app store installed, with its disk. Shared folders are left alone. */
+  uninstall(ref: GuestRef): Promise<void>;
   guestLogs(ref: GuestRef): Promise<{ lines: LogLine[]; source: string }>;
   storage(): Promise<StorageView>;
   createShare(name: string, pool: string, node: string): Promise<Share>;

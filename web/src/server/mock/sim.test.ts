@@ -165,3 +165,15 @@ describe("helpers", () => {
     expect(taskTitle("aptupdate", undefined)).toBe("Check for updates");
   });
 });
+
+describe("uninstall", () => {
+  it("deletes app-store apps and refuses anything else", async () => {
+    const lab = new DemoLab(Date.now);
+    const guests = (await lab.overview()).guests;
+    const app = guests.find((g) => g.tags.includes("steroids") && !["starting", "stopping", "installing"].includes(g.status))!;
+    const other = guests.find((g) => !g.tags.includes("steroids"));
+    await lab.uninstall(app);
+    expect((await lab.overview()).guests.some((g) => g.id === app.id)).toBe(false);
+    if (other) await expect(lab.uninstall(other)).rejects.toThrow(/app store/);
+  });
+});

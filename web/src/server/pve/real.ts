@@ -520,6 +520,28 @@ export class RealAdapter implements Adapter {
     });
   }
 
+  async uninstall(ref: GuestRef): Promise<void> {
+    const c = this.client;
+    const base = `/nodes/${ref.node}/${ref.type}/${ref.vmid}`;
+    const cfg = await c.get<{ tags?: string }>(`${base}/config`);
+    if (!(cfg.tags ?? "").split(/[;, ]+/).includes("steroids")) {
+      throw badRequest("Only apps installed from the app store can be uninstalled here.", "Remove other machines from the Proxmox page.");
+    }
+    const st = await c.get<{ status: string }>(`${base}/status/current`);
+    if (st.status === "running") {
+      const exit = await c.waitTask(await c.post<string>(`${base}/status/stop`), undefined, 2 * 60 * 1000);
+      if (exit !== "OK") throw new HttpError(502, `Stopping it failed: ${exit}`);
+    }
+    // Bind-mounted shared folders aren't Proxmox volumes, so purge leaves their files alone.
+    const exit = await c.waitTask(await c.del<string>(base, { purge: 1, "destroy-unreferenced-disks": 1 }), undefined, 5 * 60 * 1000);
+    if (exit !== "OK") throw new HttpError(502, `Deleting it failed: ${exit}`);
+    const id = guestId(ref);
+    this.ipCache.delete(id);
+    await saveConfig((cf) => {
+      delete cf.launchers[id];
+    });
+  }
+
   async createShare(name: string, pool: string, node: string): Promise<Share> {
     if (!/^[a-z0-9][a-z0-9_-]{0,31}$/.test(name)) throw badRequest("Use lowercase letters, numbers, dashes and underscores, up to 32 characters.");
     const cfg = await loadConfig();

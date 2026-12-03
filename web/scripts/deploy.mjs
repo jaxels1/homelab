@@ -26,6 +26,18 @@ if (host && !/^[A-Za-z0-9.:\-\[\]]+$/.test(host)) {
   process.exit(1);
 }
 
+// npm run undeploy -- <node> [--purge]: remove the dashboard from the node again.
+if (flag("--uninstall")) {
+  console.log(`Removing the dashboard from ${host}. Enter the node's root password if asked.`);
+  const cmd = `bash /opt/pve-dashboard/uninstall.sh${flag("--purge") ? " --purge" : ""}`;
+  const un = spawn("ssh", ["-o", "StrictHostKeyChecking=accept-new", `root@${host}`, cmd], { stdio: "inherit" });
+  un.on("exit", (code) => {
+    console.log(code === 0 ? "\nRemoved. Your apps and containers are untouched." : `\nThe uninstall stopped (ssh exit ${code}).`);
+    process.exit(code ?? 1);
+  });
+} else main();
+
+function main() {
 const npm = process.platform === "win32" ? "npm.cmd" : "npm";
 if (!flag("--skip-build")) {
   console.log("Building…");
@@ -102,3 +114,4 @@ ssh.on("exit", (code) => {
   else console.error(`\nThe install stopped (ssh exit ${code}). The messages above say why.`);
   process.exit(code ?? 1);
 });
+}

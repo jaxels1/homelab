@@ -85,6 +85,9 @@ export class PveClient {
   put<T>(path: string, params?: Params) {
     return this.request<T>("PUT", path, params);
   }
+  del<T>(path: string, params?: Params) {
+    return this.request<T>("DELETE", path, params);
+  }
 
   request<T>(method: "GET" | "POST" | "PUT" | "DELETE", path: string, params?: Params, timeoutMs = 15000): Promise<T> {
     const q = encode(params);

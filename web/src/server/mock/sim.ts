@@ -717,6 +717,16 @@ export class DemoLab implements Adapter {
     g.app = { ...g.app, url: url ?? undefined };
   }
 
+  async uninstall(ref: GuestRef): Promise<void> {
+    this.tick();
+    const g = this.guest(ref);
+    if (!g.tags.includes("steroids")) throw badRequest("Only apps installed from the app store can be uninstalled here.", "Remove other machines from the Proxmox page.");
+    if (["starting", "stopping", "installing"].includes(g.status)) throw conflict(`${g.name} is busy ${g.status}. Try again in a few seconds.`);
+    this.guests.delete(g.id);
+    const pfx = g.type === "qemu" ? "qm" : "vz";
+    this.startTask({ node: g.node, type: `${pfx}destroy`, target: g.id, title: `Delete ${g.name}`, steps: [[300, `Deleted ${g.name} and its disk`, 1]] });
+  }
+
   async createShare(name: string, pool: string, node: string): Promise<Share> {
     this.tick();
     if (!/^[a-z0-9][a-z0-9_-]{0,31}$/.test(name)) throw badRequest("Use lowercase letters, numbers, dashes and underscores, up to 32 characters.");

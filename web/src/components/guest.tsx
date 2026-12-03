@@ -1,6 +1,6 @@
 "use client";
 
-import { ExternalLink, Minus, Plus, Power, RotateCw, Square, SquareTerminal } from "lucide-react";
+import { ExternalLink, Minus, Plus, Power, RotateCw, Square, SquareTerminal, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, errHint, errText } from "@/client/api";
 import { Glyph, guestIcon } from "@/client/icons";
@@ -164,6 +164,60 @@ function Logs({ g }: { g: Guest }) {
   );
 }
 
+/** Delete an app the app store installed. Asks once more before doing anything. */
+function Uninstall({ g, onDone }: { g: Guest; onDone: () => void }) {
+  const toast = useLive((s) => s.toast);
+  const [asking, setAsking] = useState(false);
+  const [working, setWorking] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const run = async () => {
+    setWorking(true);
+    setErr(null);
+    try {
+      await api("/api/guests/uninstall", { method: "POST", body: { id: g.id } });
+      toast({ text: `${g.name} uninstalled` });
+      onDone();
+      useLive.getState().refresh();
+    } catch (e) {
+      setErr([errText(e), errHint(e)].filter(Boolean).join(" "));
+      setWorking(false);
+    }
+  };
+  return (
+    <div className="blk">
+      <h3>Uninstall</h3>
+      {!asking ? (
+        <div className="trow2">
+          <div className="tt2">
+            <small>Deletes {g.name} and its disk. Files in shared folders stay where they are.</small>
+          </div>
+          <button className="btn ghost sm" type="button" onClick={() => setAsking(true)}>
+            <Trash2 size={14} />
+            Uninstall
+          </button>
+        </div>
+      ) : (
+        <div className="trow2">
+          <div className="tt2">
+            <b>Delete {g.name} for good?</b>
+            <small>Its settings and anything saved inside it are gone afterwards. This can&apos;t be undone.</small>
+          </div>
+          <div className="acts-row" style={{ margin: 0 }}>
+            <button className="btn ghost sm" type="button" disabled={working} onClick={() => setAsking(false)}>
+              Keep it
+            </button>
+            <button className="btn danger sm" type="button" disabled={working} onClick={run}>
+              {working ? <Spinner size={13} /> : <Trash2 size={14} />}
+              Uninstall {g.name}
+            </button>
+          </div>
+        </div>
+      )}
+      {err && <p className="err">{err}</p>}
+    </div>
+  );
+}
+
 export function GuestSheet() {
   const id = useLive((s) => s.guestOpen);
   const g = useLive((s) => (id ? s.overview?.guests.find((x) => x.id === id) : undefined));
@@ -271,6 +325,7 @@ export function GuestSheet() {
           <Resources key={`${show.id}:${show.cores}:${show.maxmem}`} g={show} />
           <Launcher key={`l:${show.id}`} g={show} />
           <Logs key={`g:${show.id}`} g={show} />
+          {show.tags.includes("steroids") && <Uninstall key={`u:${show.id}`} g={show} onDone={close} />}
         </>
       )}
     </Sheet>
