@@ -86,9 +86,8 @@ await step("back up a machine from its details", async () => {
   await page.keyboard.press("Escape");
 });
 
-await step("turn on nightly backups for a machine", async () => {
-  await page.goto(base + "/machines", { waitUntil: "networkidle" });
-  await page.getByRole("button", { name: /^Crafty Controller/ }).first().click();
+await step("a link opens a machine, and nightly backups switch on", async () => {
+  await page.goto(base + "/machines?machine=pve-attic%2Flxc%2F106", { waitUntil: "networkidle" });
   const sheet = page.getByRole("dialog", { name: /Crafty Controller/ });
   const sw = sheet.getByRole("switch", { name: /every night/ });
   await sw.click({ timeout: 10000 });

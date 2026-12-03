@@ -393,6 +393,15 @@ export function GuestSheet() {
   const busy = useLive((s) => (id ? !!s.busy[id] : false));
   const act = useLive((s) => s.guestAction);
   const close = () => useLive.getState().openGuest(null);
+  // A link like /machines?machine=pve%2Flxc%2F104 opens that machine's details once.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const want = url.searchParams.get("machine");
+    if (!want) return;
+    useLive.getState().openGuest(want);
+    url.searchParams.delete("machine");
+    window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+  }, []);
   const [last, setLast] = useState<Guest | undefined>(g);
   if (g && g !== last) setLast(g);
   const show = g ?? last;
