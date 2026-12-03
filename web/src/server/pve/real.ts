@@ -1206,6 +1206,7 @@ export class RealAdapter implements Adapter {
 export function realAdapter(conn: ProxmoxConn): RealAdapter {
   const g = globalThis as unknown as { __steroidsReal?: { key: string; a: RealAdapter } };
   const key = `${conn.host}|${conn.tokenId}|${conn.secret}|${conn.insecureTLS}`;
-  if (!g.__steroidsReal || g.__steroidsReal.key !== key) g.__steroidsReal = { key, a: new RealAdapter(conn) };
+  // In dev, hot reload swaps the class; an instance of the old one would lack new methods.
+  if (!g.__steroidsReal || g.__steroidsReal.key !== key || !(g.__steroidsReal.a instanceof RealAdapter)) g.__steroidsReal = { key, a: new RealAdapter(conn) };
   return g.__steroidsReal.a;
 }
