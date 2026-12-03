@@ -192,13 +192,18 @@ function InstallForm({ app, onStarted }: { app: CatalogApp; onStarted: (task: st
   const [opts, setOpts] = useState<InstallOptions | null>(null);
   const [loadErr, setLoadErr] = useState<string | null>(null);
   const [tier, setTier] = useState<Tier>("standard");
-  const [name, setName] = useState(() => {
+  // Until someone types a name, suggest a free one from the current machine list. The list may arrive after the form
+  // opens (a link straight to an app), so this is worked out on every render rather than once.
+  const [typed, setName] = useState<string | null>(null);
+  const suggested = (() => {
     const taken = new Set(guests.map((g) => g.name.toLowerCase()));
     if (!taken.has(app.name.toLowerCase())) return app.name;
     let i = 2;
     while (taken.has(`${app.name} ${i}`.toLowerCase())) i++;
     return `${app.name} ${i}`;
-  });
+  })();
+  const name = typed ?? suggested;
+  const already = guests.filter((g) => g.app?.id === app.id && !g.template);
   const [node, setNode] = useState("");
   const [storage, setStorage] = useState("");
   const [adv, setAdv] = useState(false);
@@ -335,6 +340,17 @@ function InstallForm({ app, onStarted }: { app: CatalogApp; onStarted: (task: st
         submit();
       }}
     >
+      {already.length > 0 && (
+        <p className="note">
+          <span>
+            You already have {already.length === 1 ? app.name : `${already.length} of ${app.name}`}.{" "}
+            <a className="linkbtn" href={`/machines?machine=${encodeURIComponent(already[0].id)}`}>
+              Open {already[0].name}
+            </a>
+            . Installing again makes a second, separate copy.
+          </span>
+        </p>
+      )}
       <div className="form2">
         <label className="fld wide">
           <span>Name</span>
