@@ -105,28 +105,36 @@ function handler(req, res) {
 /* ---------- a machine's screen ---------- */
 
 /**
- * Check a console websocket path: /console-ws/{node}/{qemu|lxc}/{vmid}?port=59xx&vncticket=...
+ * Check a console websocket path: /console-ws/{node}/{qemu|lxc}/{vmid}?port=...&vncticket=PVEVNC:...
  * Returns the Proxmox path to connect to and how to sign in (via=ticket: the helper's sign-in, otherwise the API
- * token), or null. Strict so nothing else on Proxmox can be reached this way.
+ * token), or { why } saying what was wrong. Only a machine's screen can be reached this way: the path is fixed and
+ * every value is checked or encoded. Proxmox checks the port and pass itself.
  */
-export function consoleTarget(url) {
+export function consoleCheck(url) {
   let u;
   try {
     u = new URL(url || "", "https://x");
   } catch {
-    return null;
+    return { why: "unreadable address" };
   }
-  const m = /^\/console-ws\/([A-Za-z0-9][A-Za-z0-9.-]{0,62})\/(qemu|lxc)\/(\d{3,9})$/.exec(u.pathname);
-  if (!m) return null;
+  const m = /^\/console-ws\/([A-Za-z0-9][A-Za-z0-9.-]{0,62})\/(qemu|lxc)\/(\d{1,9})$/.exec(u.pathname);
+  if (!m) return { why: `path ${u.pathname.slice(0, 80)}` };
   const port = u.searchParams.get("port") || "";
   const ticket = u.searchParams.get("vncticket") || "";
-  if (!/^59\d\d$/.test(port)) return null;
-  if (!/^PVEVNC:[A-Za-z0-9+/=:._-]{8,2048}$/.test(ticket)) return null;
+  if (!/^\d{4,5}$/.test(port)) return { why: `port "${port.slice(0, 12)}"` };
+  if (!/^PVEVNC:[\x21-\x7e]{8,4096}$/.test(ticket))
+    return { why: `pass starting "${ticket.slice(0, 8)}", ${ticket.length} long${/[^\x21-\x7e]/.test(ticket) ? ", with spaces or odd characters" : ""}` };
   const [, node, type, vmid] = m;
   return {
     path: `/api2/json/nodes/${node}/${type}/${vmid}/vncwebsocket?port=${port}&vncticket=${encodeURIComponent(ticket)}`,
     via: u.searchParams.get("via") === "ticket" ? "ticket" : "token",
   };
+}
+
+/** The Proxmox path and sign-in mode for a console path, or null. */
+export function consoleTarget(url) {
+  const c = consoleCheck(url);
+  return c.path ? c : null;
 }
 
 /** Only a page served by this dashboard may open a console (stops other sites using the sign-in cookie). */
@@ -180,8 +188,8 @@ function screenAuth() {
 /** Join the browser's websocket to the machine's screen on Proxmox, signed in as the dashboard. */
 export async function upgrade(req, socket, head) {
   socket.on("error", () => socket.destroy());
-  const target = consoleTarget(req.url);
-  if (!target) return refuse(socket, 404, "Not Found", "the address isn't a screen connection");
+  const target = consoleCheck(req.url);
+  if (!target.path) return refuse(socket, 404, "Not Found", `the address isn't a screen connection (${target.why})`);
   if (!readSession(cookie(req, COOKIE))) return refuse(socket, 401, "Unauthorized", "not signed in to the dashboard");
   if (!sameOrigin(req.headers.origin, req.headers.host)) return refuse(socket, 403, "Forbidden", `page from ${req.headers.origin} on ${req.headers.host}`);
   const { PVE_HOST, PVE_TOKEN_ID, PVE_TOKEN_SECRET } = process.env;
