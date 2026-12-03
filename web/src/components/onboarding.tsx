@@ -113,7 +113,7 @@ function WifiPane({ node }: { node: string }) {
       </div>
       <p className="note">
         <Info size={15} />
-        <span>On Wi-Fi, apps share this machine&apos;s address and reach your network through NAT. Plug in a cable later and each app gets its own address.</span>
+        <span>On Wi-Fi, apps share this machine&apos;s address. Plug in a cable later and each app gets its own address on your network.</span>
       </p>
     </div>
   );
@@ -185,7 +185,7 @@ function MachineStep({ ov, status }: { ov: Overview | null; status: Status }) {
               </span>
               <span className="ot">
                 <b>Cable</b>
-                <small>{eth ? `${eth.name}, ${eth.address}` : "Plugged in"}</small>
+                <small>{eth?.address ? `Plugged in, address ${eth.address.split("/")[0]}` : "Plugged in"}</small>
               </span>
               <span className="tick">
                 <Check size={16} />
@@ -197,7 +197,7 @@ function MachineStep({ ov, status }: { ov: Overview | null; status: Status }) {
               </span>
               <span className="ot">
                 <b>Wi-Fi</b>
-                <small>{net.interfaces.find((i) => i.kind === "wireless")?.name ?? "Wireless card found"}</small>
+                <small>{net.interfaces.find((i) => i.kind === "wireless")?.ssid ? `On ${net.interfaces.find((i) => i.kind === "wireless")!.ssid}` : "Not joined yet. Pick a network"}</small>
               </span>
               <span className="tick">
                 <Check size={16} />
@@ -215,11 +215,11 @@ function MachineStep({ ov, status }: { ov: Overview | null; status: Status }) {
                 <b>{i.name}</b>
                 <small>
                   {i.kind === "bridge" ? "Bridge" : i.kind === "bond" ? "Bond" : i.kind === "vlan" ? "VLAN" : "Ethernet"}
-                  {i.address ? `, ${i.address}` : ""}
+                  {i.address ? `, ${i.address.split("/")[0]}` : ""}
                   {i.ports ? `, through ${i.ports}` : ""}
                 </small>
               </div>
-              <span className={`pill${i.active ? "" : " line"}`}>{i.active ? "Up" : "Down"}</span>
+              <span className={`pill${i.active ? "" : " line"}`}>{i.active ? "Connected" : "Unplugged"}</span>
             </div>
           ))}
           {net && net.interfaces.length === 0 && <p className="sub">No network details were returned for this node.</p>}
@@ -336,7 +336,7 @@ export function Onboarding({ status: initial }: { status: Status }) {
                       <span className="ot">
                         <b>Connect my Proxmox host</b>
                         <small>
-                          {status.locked && status.host ? `Already set to ${status.host} by the server.` : status.locked ? "This server is pinned to the demo lab." : "You'll need its address and an API token."}
+                          {status.locked && status.host ? `Already set to ${status.host} by the server.` : status.locked ? "This server is pinned to the demo lab." : "You'll need its address and your Proxmox sign-in."}
                         </small>
                       </span>
                       <span className="tick">
@@ -349,7 +349,7 @@ export function Onboarding({ status: initial }: { status: Status }) {
               {step === "connect" && (
                 <>
                   <h2>Connect your Proxmox host</h2>
-                  <p className="lead">The dashboard talks to Proxmox through an API token, so you never type your root password here.</p>
+                  <p className="lead">Sign in once with the account you use for the Proxmox page. The dashboard makes its own limited account from it and doesn&apos;t keep your password.</p>
                   <ConnectionForm
                     status={status}
                     saveLabel="Connect"

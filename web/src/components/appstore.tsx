@@ -14,7 +14,7 @@ import { Metal } from "./chrome";
 import { LogView, useTask } from "./tasks";
 import { CopyBox, Sheet, Spinner, Switch } from "./ui";
 
-const KIND: Record<CatalogApp["kind"], string> = { oci: "Container", compose: "Container with Docker", "vm-iso": "Virtual machine" };
+const KIND: Record<CatalogApp["kind"], string> = { oci: "Container", compose: "Container", "vm-iso": "Virtual machine" };
 /** The installer choice meaning "download the newest version for me". */
 const LATEST = "__latest";
 const TIER: Record<Tier, string> = { light: "Light", standard: "Standard", heavy: "Heavy" };
@@ -696,7 +696,7 @@ function AppSheet({ app, onClose }: { app: CatalogApp | null; onClose: () => voi
             {a.kind !== "vm-iso" && (
               <p className="note">
                 <Info size={15} />
-                <span>Runs in a small Debian container with Docker inside. {oneClick ? "Docker comes ready, so most of the wait is downloading the app." : "The first start takes a few minutes while Docker installs."}</span>
+                <span>Runs in its own small container, kept apart from your other apps. {oneClick ? "Most of the wait is downloading the app." : "The first start takes a few extra minutes while its tools install."}</span>
               </p>
             )}
             <InstallForm
