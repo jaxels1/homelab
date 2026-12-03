@@ -297,9 +297,14 @@ export function GuestSheet() {
               </>
             )}
             {embedded && running ? (
-              <Link className="btn ghost sm" href={`/screen?id=${encodeURIComponent(show.id)}`} onClick={close}>
-                <Monitor size={14} />
-                Show screen
+              <Link
+                className="btn ghost sm"
+                href={`/screen?id=${encodeURIComponent(show.id)}`}
+                onClick={close}
+                title={show.type === "lxc" ? "A text window for advanced fixes. Most people never need it." : undefined}
+              >
+                {show.type === "lxc" ? <SquareTerminal size={14} /> : <Monitor size={14} />}
+                {show.type === "lxc" ? "Open command line" : "Show screen"}
               </Link>
             ) : (
               cUrl && (

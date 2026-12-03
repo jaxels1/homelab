@@ -25,6 +25,9 @@ type State = { s: "opening" } | { s: "live" } | { s: "demo" } | { s: "closed"; t
 export function Screen({ id }: { id: string }) {
   const g = useLive((s) => s.overview?.guests.find((x) => x.id === id));
   const router = useRouter();
+  // A container has no screen of its own: Proxmox shows its command line, signed in as root.
+  const shell = id.includes("/lxc/");
+  const what = shell ? "command line" : "screen";
   const stage = useRef<HTMLDivElement>(null);
   const rfb = useRef<Rfb | null>(null);
   const [state, setState] = useState<State>({ s: "opening" });
@@ -50,7 +53,7 @@ export function Screen({ id }: { id: string }) {
     let gaveUp = false;
     const timer = setTimeout(() => {
       gaveUp = true;
-      setState({ s: "closed", text: "The machine's screen didn't answer.", hint: "Check that the machine is on, then try again." });
+      setState({ s: "closed", text: `The machine's ${what} didn't answer.`, hint: "Check that the machine is on, then try again." });
       r.disconnect();
     }, 20_000);
     signal.addEventListener("abort", () => clearTimeout(timer));
@@ -66,13 +69,13 @@ export function Screen({ id }: { id: string }) {
       const clean = (e as CustomEvent<{ clean: boolean }>).detail?.clean;
       setState({
         s: "closed",
-        text: clean ? "The screen closed." : "Couldn't reach the machine's screen.",
+        text: clean ? `The ${what} closed.` : `Couldn't reach the machine's ${what}.`,
         hint: clean ? "The machine may have restarted or turned off." : "Check that the machine is on, then try again.",
       });
     });
     r.addEventListener("securityfailure", () => setState({ s: "closed", text: "The machine refused the connection.", hint: "Try again. Each try gets a new pass." }));
     rfb.current = r;
-  }, [id]);
+  }, [id, what]);
 
   useEffect(() => {
     const ac = new AbortController();
@@ -103,13 +106,23 @@ export function Screen({ id }: { id: string }) {
         </button>
         <div className="screenname">
           <b>{name}</b>
-          <span>{state.s === "opening" ? "Connecting…" : live ? "Click the screen to type into it" : "Not connected"}</span>
+          <span>
+            {state.s === "opening"
+              ? "Connecting…"
+              : !live
+                ? "Not connected"
+                : shell
+                  ? "Command line, for advanced fixes. What you type here changes the app directly."
+                  : "Click the screen to type into it"}
+          </span>
         </div>
         <div className="acts">
-          <button type="button" className="btn ghost sm" disabled={state.s !== "live"} onClick={() => rfb.current?.sendCtrlAltDel()} title="Some installers and Windows ask for this key combination">
-            <Keyboard size={14} />
-            Send Ctrl+Alt+Del
-          </button>
+          {!shell && (
+            <button type="button" className="btn ghost sm" disabled={state.s !== "live"} onClick={() => rfb.current?.sendCtrlAltDel()} title="Some installers and Windows ask for this key combination">
+              <Keyboard size={14} />
+              Send Ctrl+Alt+Del
+            </button>
+          )}
           <button type="button" className="btn ghost sm" disabled={!live} onClick={full}>
             <Expand size={14} />
             Full screen
@@ -121,13 +134,15 @@ export function Screen({ id }: { id: string }) {
         {state.s === "opening" && (
           <div className="screenmsg">
             <Spinner size={18} />
-            <p>Opening the screen of {name}…</p>
+            <p>
+              Opening the {what} of {name}…
+            </p>
           </div>
         )}
         {state.s === "demo" && (
           <div className="screenmsg demo">
-            <p className="mono">{name} installer</p>
-            <p>This is a demo. On your server, the machine&apos;s real screen shows here and you can click and type in it.</p>
+            <p className="mono">{shell ? `root@${name.toLowerCase()}:~#` : `${name} installer`}</p>
+            <p>This is a demo. On your server, the {shell ? "app's command line" : "machine's real screen"} shows here and you can type in it.</p>
           </div>
         )}
         {state.s === "closed" && (
