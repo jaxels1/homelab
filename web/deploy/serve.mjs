@@ -105,7 +105,7 @@ function handler(req, res) {
 /* ---------- a machine's screen ---------- */
 
 /**
- * Check a console websocket path: /console-ws/{node}/{qemu|lxc}/{vmid}?port=...&vncticket=PVEVNC:...
+ * Check a console websocket path: /console-ws/{node}/{qemu|lxc}/{vmid}?port=...&vncticket=...
  * Returns the Proxmox path to connect to and how to sign in (via=ticket: the helper's sign-in, otherwise the API
  * token), or { why } saying what was wrong. Only a machine's screen can be reached this way: the path is fixed and
  * every value is checked or encoded. Proxmox checks the port and pass itself.
@@ -122,7 +122,8 @@ export function consoleCheck(url) {
   const port = u.searchParams.get("port") || "";
   const ticket = u.searchParams.get("vncticket") || "";
   if (!/^\d{4,5}$/.test(port)) return { why: `port "${port.slice(0, 12)}"` };
-  if (!/^PVEVNC:[\x21-\x7e]{8,4096}$/.test(ticket))
+  // Older Proxmox passes look like PVEVNC:...; newer ones are a long random password of any printable characters.
+  if (!/^[\x21-\x7e]{8,4096}$/.test(ticket))
     return { why: `pass starting "${ticket.slice(0, 8)}", ${ticket.length} long${/[^\x21-\x7e]/.test(ticket) ? ", with spaces or odd characters" : ""}` };
   const [, node, type, vmid] = m;
   return {

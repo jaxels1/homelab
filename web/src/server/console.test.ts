@@ -18,6 +18,9 @@ describe("machine screens through the front door", () => {
     });
     expect(serve.consoleTarget(`/console-ws/node-2/lxc/9001?${q}&via=ticket`)).toMatchObject({ via: "ticket" });
     expect(serve.consoleTarget(`/console-ws/node-2/lxc/9001?${q}`)?.path).toContain("/nodes/node-2/lxc/9001/");
+    // Newer Proxmox hands out a long random password instead of PVEVNC:...
+    const random = "?55ORN>-" + "aZ9%&#+/=:;<>@[]^_{|}~".repeat(16);
+    expect(serve.consoleTarget(`/console-ws/node1/lxc/106?${new URLSearchParams({ port: "5900", vncticket: random })}`)?.path).toContain(`vncticket=${encodeURIComponent(random)}`);
     // Anything else after via is ignored, not passed on.
     expect(serve.consoleTarget(`/console-ws/pve/qemu/105?${q}&via=ticket&x=1`)?.path).not.toContain("x=1");
   });
@@ -30,7 +33,7 @@ describe("machine screens through the front door", () => {
       `/console-ws/pve/qemu/abc?${ok}`,
       `/console-ws/pve/qemu/105?port=22&vncticket=${encodeURIComponent(TICKET)}`,
       `/console-ws/pve/qemu/105?port=5900&vncticket=${encodeURIComponent("PVEVNC:x\r\nX-Evil: 1")}`,
-      `/console-ws/pve/qemu/105?port=5900&vncticket=PVE%3Aroot`,
+      `/console-ws/pve/qemu/105?port=5900&vncticket=short`,
       `/console-ws/pve/qemu/105?port=5900`,
       "/api2/json/nodes",
       undefined,
