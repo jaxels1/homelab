@@ -8,6 +8,7 @@ import { api, errHint, errText } from "@/client/api";
 import { Glyph } from "@/client/icons";
 import { NO_GUESTS, useLive } from "@/client/store";
 import { CATALOG, CATALOG_BY_ID, CATEGORIES, signInFor, type CatalogApp, type Category, type Tier } from "@/lib/catalog";
+import { companions } from "@/lib/companions";
 import { bytes, gb } from "@/lib/format";
 import type { InstallOptions, InstallRequest } from "@/lib/types";
 import { Metal } from "./chrome";
@@ -667,7 +668,28 @@ function InstallForm({ app, onStarted }: { app: CatalogApp; onStarted: (task: st
   );
 }
 
-function AppSheet({ app, onClose }: { app: CatalogApp | null; onClose: () => void }) {
+/** "Works with Sonarr and Radarr": the other apps this one names, each opening its own page. */
+function WorksWith({ app, all, counts, onPick }: { app: CatalogApp; all: CatalogApp[]; counts: Record<string, number>; onPick: (id: string) => void }) {
+  const list = companions(app, all);
+  if (!list.length) return null;
+  return (
+    <p className="sub workswith">
+      Works with{" "}
+      {list.map((a, i) => (
+        <span key={a.id}>
+          {i > 0 ? (i === list.length - 1 ? " and " : ", ") : ""}
+          <button type="button" className="linkbtn" onClick={() => onPick(a.id)}>
+            {a.name}
+          </button>
+          {counts[a.id] ? " (installed)" : ""}
+        </span>
+      ))}
+      .
+    </p>
+  );
+}
+
+function AppSheet({ app, onClose, all, counts, onPick }: { app: CatalogApp | null; onClose: () => void; all: CatalogApp[]; counts: Record<string, number>; onPick: (id: string) => void }) {
   const [task, setTask] = useState<string | null>(null);
   // The chosen password lives only here, in this open sheet, so the finished install can show it once.
   const [chosen, setChosen] = useState<Chosen>({});
@@ -697,6 +719,7 @@ function AppSheet({ app, onClose }: { app: CatalogApp | null; onClose: () => voi
                 Website <ExternalLink size={11} />
               </a>
             </div>
+            <WorksWith app={a} all={all} counts={counts} onPick={onPick} />
             {a.source === "casaos" && (
               <p className="note">
                 <Info size={15} />
@@ -860,7 +883,7 @@ export function AppStore() {
           </div>
         )}
       </div>
-      <AppSheet app={open} onClose={() => setOpen(null)} />
+      <AppSheet app={open} onClose={() => setOpen(null)} all={all} counts={counts} onPick={setOpen} />
       {/* A link to a store app can arrive before the store list does: say so instead of showing nothing. */}
       <Sheet open={!open && !!openId?.startsWith("casaos-") && (store.loading || !!store.error)} onClose={() => setOpen(null)} wide title="CasaOS app store" sub="Getting this app's details">
         {store.error ? (

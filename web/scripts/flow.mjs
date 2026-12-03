@@ -138,6 +138,16 @@ await step("make a shared folder with the suggested storage", async () => {
   await page.getByText(/\/films on /).first().waitFor({ timeout: 10000 });
 });
 
+await step("an app names the apps it works with, and each opens", async () => {
+  await page.goto(base + "/apps?app=casaos-bazarr", { waitUntil: "networkidle" });
+  const sheet = page.getByRole("dialog", { name: /Bazarr/ });
+  await sheet.getByText(/Works with/).waitFor({ timeout: 20000 });
+  await sheet.getByRole("button", { name: "Sonarr" }).click();
+  await page.waitForURL(/app=(casaos-)?sonarr/);
+  await page.getByRole("dialog", { name: /Sonarr/ }).waitFor();
+  await page.keyboard.press("Escape");
+});
+
 await step("search finds a CasaOS store app and installs it", async () => {
   await page.goto(base + "/", { waitUntil: "networkidle" });
   await page.getByRole("button", { name: /^Search/ }).click();
