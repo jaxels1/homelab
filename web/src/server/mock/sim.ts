@@ -864,6 +864,13 @@ export class DemoLab implements Adapter {
     if (!g.tags.includes("steroids")) throw badRequest("Only apps installed from the app store can be uninstalled here.", "Remove other machines from the Proxmox page.");
     if (["starting", "stopping", "installing"].includes(g.status)) throw conflict(`${g.name} is busy ${g.status}. Try again in a few seconds.`);
     this.guests.delete(g.id);
+    // Like Proxmox's purge: the machine leaves backup jobs, its backup files stay.
+    const mine = this.jobs.find((j) => j.id === NIGHTLY_ID);
+    if (mine) {
+      const list = nextVmids(mine, g.vmid, false);
+      this.jobs = this.jobs.filter((j) => j.id !== NIGHTLY_ID);
+      if (list.length) this.jobs.push({ ...mine, vmid: list.join(",") });
+    }
     const pfx = g.type === "qemu" ? "qm" : "vz";
     this.startTask({ node: g.node, type: `${pfx}destroy`, target: g.id, title: `Delete ${g.name}`, steps: [[300, `Deleted ${g.name} and its disk`, 1]] });
   }

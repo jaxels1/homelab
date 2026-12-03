@@ -355,7 +355,7 @@ function Uninstall({ g, onDone }: { g: Guest; onDone: () => void }) {
       {!asking ? (
         <div className="trow2">
           <div className="tt2">
-            <small>Deletes {g.name} and its disk. Files in shared folders stay where they are.</small>
+            <small>Deletes {g.name} and its disk. Files in shared folders stay where they are, and so do its backups.</small>
           </div>
           <button className="btn ghost sm" type="button" onClick={() => setAsking(true)}>
             <Trash2 size={14} />
@@ -366,7 +366,7 @@ function Uninstall({ g, onDone }: { g: Guest; onDone: () => void }) {
         <div className="trow2">
           <div className="tt2">
             <b>Delete {g.name} for good?</b>
-            <small>Its settings and anything saved inside it are gone afterwards. This can&apos;t be undone.</small>
+            <small>Its settings and anything saved inside it are gone afterwards. Only a backup can bring it back.</small>
           </div>
           <div className="acts-row" style={{ margin: 0 }}>
             <button className="btn ghost sm" type="button" disabled={working} onClick={() => setAsking(false)}>
