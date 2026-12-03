@@ -101,6 +101,8 @@ export interface StoragePool {
   shared: boolean;
   /** Backed by a disk that SMART says is failing. */
   atRisk?: boolean;
+  /** Storage page only, for pools at risk: ids of the machines with a disk on it. */
+  guests?: string[];
 }
 
 /** One saved copy of a machine, made by Proxmox's backup tool. */
@@ -160,6 +162,8 @@ export interface Disk {
   tempC?: number;
   note?: string;
   usedBy?: string;
+  /** Storage names on its node that sit on this disk, when Proxmox's layout shows it. */
+  pools?: string[];
 }
 
 export interface ShareMount {

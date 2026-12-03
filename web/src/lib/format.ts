@@ -71,6 +71,9 @@ export function greeting(d = new Date()): string {
 
 export const plural = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 
+/** "a", "a and b", "a, b and c" */
+export const andList = (items: string[]) => (items.length < 2 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`);
+
 /** How long a job ran, in words: seconds for short jobs, minutes and hours after that. */
 export function took(sec: number): string {
   if (sec < 2) return "a second";

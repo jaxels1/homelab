@@ -29,11 +29,13 @@ import type {
 } from "@/lib/types";
 import * as appUpdates from "./updates";
 import { latestIso } from "./isos";
+import { leafNames, storageDisks, type RawDiskEntry, type StorageDef, type VolumeGroup, type ZfsPool } from "./diskmap";
 import { cachedStoreApp, findStoreApp } from "../store/casaos";
 import { CATALOG_BY_ID, PREPARE, appUrl, dockerSetup, guessApp, type CatalogApp } from "@/lib/catalog";
 import { callHelper, helperAvailable } from "./helper";
 import { parseUpid, taskTitle } from "@/lib/tasks";
 import { BRAND } from "@/lib/brand";
+import { andList } from "@/lib/format";
 import { guestId, hostnameFrom, parseGuestId, type Adapter } from "../adapter";
 import { HttpError, badRequest, conflict, notFound, unsupported } from "../errors";
 import { NIGHTLY_AT, NIGHTLY_ID, NIGHTLY_KEEP, hostFolders, nameFromNotes, nextVmids, nightlyFor, parseBackupConfig, restoreBlocker, unprotected, type BackupJob } from "../backupjobs";
@@ -312,7 +314,13 @@ export class RealAdapter implements Adapter {
     const pools: StoragePool[] = resources.filter((r) => r.type === "storage").map((r) => this.mapPool(r));
 
     const disks = (await Promise.all(nodes.filter((n) => n.online).map((n) => this.nodeDisks(n.name)))).flat();
-    for (const p of pools) p.atRisk = disks.some((d) => d.node === p.node && d.health === "failed");
+    // A pool is at risk when a disk under it fails. A pool whose disks can't be traced counts a failing
+    // disk on its node that can't be traced either. Network storage lives elsewhere.
+    for (const p of pools) {
+      const failing = disks.filter((d) => d.node === p.node && d.health === "failed");
+      const traced = disks.some((d) => d.node === p.node && d.pools?.includes(p.name));
+      p.atRisk = !p.shared && (traced ? failing.some((d) => d.pools?.includes(p.name)) : failing.some((d) => !d.pools?.length));
+    }
 
     const names = new Map(guests.map((g) => [`${g.vmid}`, g.name]));
     // Console sessions (someone has a shell or VNC open) are tasks to Proxmox but not work to a person.
@@ -393,12 +401,43 @@ export class RealAdapter implements Adapter {
     };
   }
 
+  /** Which disks each storage on a node sits on. Best effort: an empty map when the layout can't be read. */
+  private async nodeLayout(node: string, entries: RawDiskEntry[]): Promise<Map<string, Set<string>>> {
+    try {
+      const [defs, zlist, lvm] = await Promise.all([
+        this.cached("storagecfg", 5 * 60_000, () => this.client.get<StorageDef[]>("/storage")),
+        this.client.get<{ name: string }[]>(`/nodes/${node}/disks/zfs`).catch(() => []),
+        this.client.get<{ children?: { name?: string; leaf?: number; children?: unknown[] }[] }>(`/nodes/${node}/disks/lvm`).catch(() => ({ children: [] })),
+      ]);
+      const zfs: ZfsPool[] = await Promise.all(
+        zlist.map((z) =>
+          this.client
+            .get<{ name?: string; children?: unknown[] }>(`/nodes/${node}/disks/zfs/${encodeURIComponent(z.name)}`)
+            .then((t) => ({ name: z.name, leaves: leafNames(t) }))
+            .catch(() => ({ name: z.name, leaves: [] })),
+        ),
+      );
+      const vgs: VolumeGroup[] = (lvm.children ?? []).map((v) => ({ name: v.name ?? "", pvs: leafNames(v) }));
+      return storageDisks(entries, defs, zfs, vgs);
+    } catch {
+      return new Map();
+    }
+  }
+
   private nodeDisks(node: string): Promise<Disk[]> {
     return this.cached(`disks:${node}`, 5 * 60_000, async () => {
-      const list = await this.client.get<
-        { devpath: string; model?: string; serial?: string; size: number; type?: string; health?: string; wearout?: number | string; used?: string }[]
-      >(`/nodes/${node}/disks/list`);
+      const all = await this.client.get<
+        { devpath: string; parent?: string; by_id_link?: string; model?: string; serial?: string; size: number; type?: string; health?: string; wearout?: number | string; used?: string }[]
+      >(`/nodes/${node}/disks/list?include-partitions=1`);
+      const layout = await this.nodeLayout(node, all);
+      const list = all.filter((d) => !d.parent);
+      // "local" at /var/lib/vz is the installer's own: the disk Proxmox itself runs from.
+      const holds = (names: string[]) => {
+        const parts = [...(names.includes("local") ? ["Proxmox VE"] : []), ...names.filter((n) => n !== "local")];
+        return parts.length ? andList(parts) : undefined;
+      };
       return list.map((d): Disk => {
+        const pools = [...layout].filter(([, set]) => set.has(d.devpath)).map(([name]) => name);
         const h = (d.health ?? "").toUpperCase();
         const kind = (["ssd", "hdd", "nvme", "usb"].includes(d.type ?? "") ? d.type : "unknown") as Disk["kind"];
         return {
@@ -411,7 +450,8 @@ export class RealAdapter implements Adapter {
           health: h === "PASSED" || h === "OK" ? "ok" : h === "FAILED" ? "failed" : "unknown",
           // Proxmox reports the normalised SMART wear value: percent of life left.
           wearout: typeof d.wearout === "number" ? d.wearout : undefined,
-          usedBy: d.used,
+          usedBy: holds(pools) ?? (d.used && d.used !== "partitions" ? d.used : undefined),
+          pools,
           note: h === "FAILED" ? "Its own health check says it's failing. Copy anything important off it and replace it." : undefined,
         };
       });
@@ -499,7 +539,19 @@ export class RealAdapter implements Adapter {
 
   async storage(): Promise<StorageView> {
     const ov = await this.overview();
-    return { pools: ov.pools, disks: ov.disks, shares: await this.shares(ov.guests) };
+    // For pools on a failing disk, which machines keep a disk there (the page names them).
+    const pools = await Promise.all(
+      ov.pools.map(async (p) => {
+        if (!p.atRisk || !p.content.some((c) => c === "images" || c === "rootdir")) return p;
+        const vols = await this.cached(`vols:${p.id}`, 60_000, () =>
+          this.client.get<{ vmid?: number; content?: string }[]>(`/nodes/${p.node}/storage/${encodeURIComponent(p.name)}/content`).catch(() => []),
+        );
+        // Disks only: a backup stored here doesn't mean the machine runs from here.
+        const ids = new Set(vols.filter((v) => v.content === "images" || v.content === "rootdir").map((v) => Number(v.vmid)).filter(Boolean));
+        return { ...p, guests: ov.guests.filter((g) => g.node === p.node && ids.has(g.vmid)).map((g) => g.id) };
+      }),
+    );
+    return { pools, disks: ov.disks, shares: await this.shares(ov.guests) };
   }
 
   private async shares(guests: Guest[]): Promise<Share[]> {

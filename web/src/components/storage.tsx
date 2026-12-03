@@ -4,8 +4,8 @@ import { CircleAlert, FolderPlus, HardDrive, Link2, Plus } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api, errHint, errText } from "@/client/api";
 import { NO_GUESTS, useLive } from "@/client/store";
-import { bytes, diskSize, pct } from "@/lib/format";
-import type { Share, StorageView } from "@/lib/types";
+import { andList, bytes, diskSize, pct } from "@/lib/format";
+import type { Disk, Share, StorageView } from "@/lib/types";
 import { Metal } from "./chrome";
 import { CopyBox, Meter, Modal, Spinner } from "./ui";
 
@@ -161,6 +161,49 @@ function AttachShare({ share, onClose, onDone }: { share: Share | null; onClose:
   );
 }
 
+/** Under a failing disk: the apps and shared folders that would go with it, each a link. */
+function AtRisk({ disk, view }: { disk: Disk; view: StorageView }) {
+  const guests = useLive((s) => s.overview?.guests ?? NO_GUESTS);
+  const pools = view.pools.filter((p) => p.node === disk.node && (disk.pools?.length ? disk.pools.includes(p.name) : p.atRisk));
+  const names = new Set(pools.map((p) => p.name));
+  const shares = view.shares.filter((s) => s.node === disk.node && ((s.pool && names.has(s.pool)) || pools.some((p) => s.hostPath.startsWith(`/${p.name}/`))));
+  const own = new Set(pools.flatMap((p) => p.guests ?? []));
+  const users = new Set(shares.flatMap((s) => s.mounts.map((m) => m.guest)));
+  const runHere = guests.filter((g) => own.has(g.id));
+  const useHere = guests.filter((g) => users.has(g.id) && !own.has(g.id));
+  if (!runHere.length && !shares.length) return null;
+  return (
+    <p className="atrisk">
+      {runHere.length > 0 && (
+        <>
+          <Names list={runHere} /> {runHere.length === 1 ? "runs" : "run"} from this disk. Back {runHere.length === 1 ? "it" : "them"} up to another disk from {runHere.length === 1 ? "its" : "their"} details.{" "}
+        </>
+      )}
+      {shares.length > 0 && (
+        <>
+          It holds the shared {shares.length === 1 ? "folder" : "folders"} {andList(shares.map((s) => s.name))}
+          {useHere.length > 0 && (
+            <>
+              , used by <Names list={useHere} />
+            </>
+          )}
+          . App backups leave shared folders out, so copy {shares.length === 1 ? "it" : "them"} to another disk.
+        </>
+      )}
+    </p>
+  );
+}
+
+/** Machine names as links that open each one. */
+function Names({ list }: { list: { id: string; name: string }[] }) {
+  return list.map((g, i) => (
+    <span key={g.id}>
+      {i > 0 ? (i === list.length - 1 ? " and " : ", ") : ""}
+      <a href={`/machines?machine=${encodeURIComponent(g.id)}`}>{g.name}</a>
+    </span>
+  ));
+}
+
 export function Storage() {
   const [view, setView] = useState<StorageView | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -278,6 +321,7 @@ export function Storage() {
                       {d.usedBy ? `, holds ${d.usedBy}` : ""}
                       {d.note ? `. ${d.note}` : ""}
                     </small>
+                    {(d.health === "warning" || d.health === "failed") && <AtRisk disk={d} view={view} />}
                   </div>
                   <div className="hide-s" style={{ textAlign: "right", fontSize: 12.5 }}>
                     {d.wearout !== undefined && <div>{100 - d.wearout}% worn</div>}

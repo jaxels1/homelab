@@ -563,6 +563,8 @@ dialog.palette::backdrop { background: rgba(var(--sh), 0.45); }
 .diskrow b { font-weight: 500; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .diskrow small { color: var(--mute); font-size: 12px; }
 .diskrow.warn .glyph { color: var(--alert); background: var(--alert-soft); }
+.diskrow .atrisk { margin: 6px 0 0; font-size: 12.5px; color: var(--ink); }
+.diskrow .atrisk a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .sharerow { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 12px 14px; border-top: 1px solid var(--line); }
 .sharerow:first-child { border-top: 0; }
 .rmrow { border-top: 1px solid var(--line); }

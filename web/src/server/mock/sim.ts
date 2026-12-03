@@ -302,7 +302,7 @@ export class DemoLab implements Adapter {
     ];
 
     this.disks = [
-      { node: "pve-home", dev: "/dev/sda", model: "Samsung SSD 870 EVO 500GB", serial: "S62BNJ0R418720", size: 500 * 1e9, kind: "ssd", health: "ok", wearout: 98, tempC: 34, usedBy: "Proxmox VE and local-lvm" },
+      { node: "pve-home", dev: "/dev/sda", model: "Samsung SSD 870 EVO 500GB", serial: "S62BNJ0R418720", size: 500 * 1e9, kind: "ssd", health: "ok", wearout: 98, tempC: 34, usedBy: "Proxmox VE and local-lvm", pools: ["local", "local-lvm"] },
       {
         node: "pve-home",
         dev: "/dev/sdb",
@@ -313,9 +313,10 @@ export class DemoLab implements Adapter {
         health: "warning",
         tempC: 39,
         usedBy: "ZFS pool tank",
+        pools: ["tank"],
         note: "It has started to wear out: 8 bad spots so far and 2 more failing. Copy anything important off it and plan a replacement.",
       },
-      { node: "pve-attic", dev: "/dev/nvme0n1", model: "WD_BLACK SN770 500GB", serial: "23071A801234", size: 500 * 1e9, kind: "nvme", health: "ok", wearout: 96, tempC: 41, usedBy: "Proxmox VE and local-lvm" },
+      { node: "pve-attic", dev: "/dev/nvme0n1", model: "WD_BLACK SN770 500GB", serial: "23071A801234", size: 500 * 1e9, kind: "nvme", health: "ok", wearout: 96, tempC: 41, usedBy: "Proxmox VE and local-lvm", pools: ["local", "local-lvm"] },
     ];
 
     this.shares = [
