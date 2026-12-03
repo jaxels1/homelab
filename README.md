@@ -11,7 +11,7 @@ It runs on the Proxmox node itself and signs in with your Proxmox login. It's an
 - **Desktop computers**: Ubuntu Desktop, Windows 11 and Windows 10 as virtual machines, with their screen shown right in the dashboard.
 - **Machines**: start, stop, restart, resize, read logs, open the screen or command line, uninstall.
 - **Backups**: back a machine up with one button, or switch on a nightly backup that keeps the newest seven. Restore any copy from the same place; the machine stops, goes back, and starts again. An app you removed can be brought back from its backups at the bottom of Machines. Backup jobs you made in Proxmox are shown and left alone.
-- **Storage**: how full each pool is, which disks are wearing out, and shared folders that several apps can use.
+- **Storage**: how full each pool is, which disks are wearing out, and shared folders that several apps can use. When a disk starts failing, it names the apps and folders on it, and those apps say so too.
 - **Quiet and Performance**: one switch for lower power and noise, or full speed.
 - **Updates** for the dashboard and its apps, only when you press Update.
 
