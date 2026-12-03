@@ -40,9 +40,9 @@ function Hero({ onCustomize, editing }: { onCustomize: () => void; editing: bool
           {ov?.capabilities.powerProfile && <span className="mode-tag">{ov.profile === "performance" ? "Performance" : "Quiet"}</span>}
           {mode === "demo" && <span className="mode-tag">Demo lab</span>}
         </p>
-        <h1>{ov ? `${run} of ${guests.length} running` : "Loading your lab"}</h1>
+        <h1>{!ov ? "Loading your lab" : guests.length === 0 ? "Nothing installed yet" : `${run} of ${guests.length} running`}</h1>
         <p className="hsub">
-          {offline.length > 0 && <span className="alert-ink">{offline.map((n) => n.name).join(", ")} is offline. </span>}
+          {offline.length > 0 && <span className="alert-ink">{offline.map((n) => n.name).join(", ")} {offline.length === 1 ? "is" : "are"} offline. </span>}
           {bad.length > 0 && (
             <span className="alert-ink">
               {bad.length === 1 ? `Disk ${bad[0].dev.replace("/dev/", "")} on ${bad[0].node} is wearing out.` : `${bad.length} disks are wearing out.`}{" "}

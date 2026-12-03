@@ -2,7 +2,7 @@
 
 import { create } from "zustand";
 import type { Guest, GuestAction, Overview, Profile, RrdPoint, Status } from "@/lib/types";
-import { api, errHint, errText } from "./api";
+import { ApiError, api, errHint, errText } from "./api";
 
 export interface Toast {
   id: number;
@@ -22,7 +22,7 @@ const push = (arr: number[], v: number) => {
 interface LiveState {
   status: Status | null;
   overview: Overview | null;
-  error: { message: string; hint?: string } | null;
+  error: { message: string; hint?: string; status?: number } | null;
   failures: number;
   /** Rolling samples taken from each poll, oldest first. */
   cpuHist: number[];
@@ -113,7 +113,7 @@ export const useLive = create<LiveState>((set, get) => ({
         profilePending: pend && pend === ov.profile ? null : pend,
       }));
     } catch (e) {
-      set((s) => ({ error: { message: errText(e), hint: errHint(e) }, failures: s.failures + 1 }));
+      set((s) => ({ error: { message: errText(e), hint: errHint(e), status: e instanceof ApiError ? e.status : undefined }, failures: s.failures + 1 }));
     }
   },
 

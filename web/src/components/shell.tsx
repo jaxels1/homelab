@@ -127,6 +127,33 @@ function Banner() {
   const host = useLive((s) => s.status?.host);
   const mode = useLive((s) => s.status?.mode);
   if (!error || failures < 2) return null;
+  // Signed out (the session ran out or the server restarted with new keys): the fix is to sign in again.
+  if (error.status === 401)
+    return (
+      <div className="banner" role="alert">
+        <WifiOff size={16} />
+        <p>
+          You&apos;ve been signed out.
+          <small>Sign in again to keep going. Nothing you were running has stopped.</small>
+        </p>
+        <a className="btn ghost sm" href={`/login?next=${encodeURIComponent(typeof location === "undefined" ? "/" : location.pathname)}`}>
+          Sign in
+        </a>
+      </div>
+    );
+  // The dashboard itself isn't answering: usually it's restarting after an update.
+  // (Status 0 is no answer at all; a bare 502/503 without our own message is the front door with no app behind it.
+  // Proxmox being unreachable also comes back as 502, but with a sentence from the dashboard that names the host.)
+  if (error.status === 0 || /^Request failed \(50[23]\)/.test(error.message))
+    return (
+      <div className="banner" role="alert">
+        <WifiOff size={16} />
+        <p>
+          The dashboard isn&apos;t answering right now. Showing the last known state.
+          <small>It restarts for about a minute after an update. It reconnects by itself; your apps keep running meanwhile.</small>
+        </p>
+      </div>
+    );
   return (
     <div className="banner" role="alert">
       <WifiOff size={16} />
