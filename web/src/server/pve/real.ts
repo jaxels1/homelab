@@ -134,6 +134,9 @@ function splitTags(t?: string) {
   return (t ?? "").split(/[;, ]+/).filter(Boolean);
 }
 
+/** Machines with a restore in progress, so a second one can't start on top. */
+const restoring = new Set<string>();
+
 const jobs: Map<string, Job> = ((globalThis as unknown as { __steroidsJobs?: Map<string, Job> }).__steroidsJobs ??= new Map());
 
 /* ------------------------------------------------------------------ adapter */
@@ -840,11 +843,14 @@ export class RealAdapter implements Adapter {
     if (viaHelper && !this.helperReady(ref.node))
       throw badRequest(`${name} has a shared folder, which only Proxmox's root account can put back.`, "Restore it in the Proxmox page, signed in as root.");
     const wasRunning = st.status === "running";
+    const gid = guestId(ref);
+    if (restoring.has(gid)) throw conflict(`${name} is already being restored.`);
+    restoring.add(gid);
 
     const jobId = `steroids:${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
     const job: Job = {
       all: [],
-      detail: { id: jobId, node: ref.node, type: "restore", target: guestId(ref), title: `Restore ${name}`, user: this.conn.tokenId, start: Math.floor(Date.now() / 1000), status: "running", progress: 0, lines: [], next: 0 },
+      detail: { id: jobId, node: ref.node, type: "restore", target: gid, title: `Restore ${name}`, user: this.conn.tokenId, start: Math.floor(Date.now() / 1000), status: "running", progress: 0, lines: [], next: 0 },
     };
     jobs.set(jobId, job);
     const log = (t: string, p?: number) => {
@@ -855,11 +861,13 @@ export class RealAdapter implements Adapter {
       const exit = await c.waitTask(upid, (l) => log(`  ${l}`), timeoutMs);
       if (exit !== "OK") throw new Error(`${what} failed: ${exit}`);
     };
+    let down = false;
     (async () => {
       try {
         if (wasRunning) {
           log(`Shutting down ${name}`, 0.05);
           await step(await c.post<string>(`${base}/status/shutdown`, { timeout: 60, forceStop: 1 }), "Shutting it down", 3 * 60 * 1000);
+          down = true;
         }
         log(`Putting back the copy from ${new Date(b.time * 1000).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}`, 0.15);
         if (viaHelper)
@@ -879,14 +887,18 @@ export class RealAdapter implements Adapter {
         if (wasRunning) {
           log(`Starting ${name} again`, 0.9);
           await step(await c.post<string>(`${base}/status/start`), "Starting it");
+          down = false;
         }
         job.detail.status = "ok";
         log("TASK OK", 1);
       } catch (e) {
         job.detail.status = "error";
-        job.detail.exit = (e as Error).message;
+        const msg = (e as Error).message;
+        // Say plainly when the machine was left off, unless the message already does.
+        job.detail.exit = down && !/is stopped/.test(msg) ? `${msg} ${name} is stopped; start it from its details.` : msg;
         log(`TASK ERROR: ${job.detail.exit}`);
       } finally {
+        restoring.delete(gid);
         job.detail.end = Math.floor(Date.now() / 1000);
         job.detail.progress = 1;
         this.cache.delete("ctcfg");
