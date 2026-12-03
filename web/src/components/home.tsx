@@ -45,7 +45,7 @@ function Hero({ onCustomize, editing }: { onCustomize: () => void; editing: bool
           {offline.length > 0 && <span className="alert-ink">{offline.map((n) => n.name).join(", ")} is offline. </span>}
           {bad.length > 0 && (
             <span className="alert-ink">
-              {bad.map((d) => d.dev.replace("/dev/", "")).join(", ")} {bad.length === 1 ? "is" : "are"} reporting SMART errors.{" "}
+              {bad.length === 1 ? `Disk ${bad[0].dev.replace("/dev/", "")} on ${bad[0].node} is wearing out.` : `${bad.length} disks are wearing out.`}{" "}
             </span>
           )}
           {installing > 0 && <span>{installing} installing. </span>}

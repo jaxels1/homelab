@@ -165,7 +165,7 @@ export function Settings() {
           <section className="setcard card" id="connection" aria-labelledby="conn-h">
             <header>
               <h2 id="conn-h">Connection</h2>
-              <p>Use the built-in demo lab to look around, or connect a real Proxmox VE host with an API token.</p>
+              <p>Look around in the demo lab, or connect your own Proxmox server. Connecting takes one sign-in.</p>
             </header>
             <div className="choice" role="radiogroup" aria-label="What to show">
               <button type="button" className="opt" role="radio" aria-checked={pick === "demo"} onClick={() => setPick("demo")} disabled={status?.locked}>
@@ -183,7 +183,7 @@ export function Settings() {
                 </span>
                 <span className="ot">
                   <b>Proxmox host</b>
-                  <small>{status?.host ? status.host : "Your own server, through its API."}</small>
+                  <small>{status?.host ? status.host : "Your own Proxmox server."}</small>
                 </span>
               </button>
             </div>

@@ -296,7 +296,7 @@ export class RealAdapter implements Adapter {
           tags,
           template: !!r.template,
           ip,
-          app: app ? { id: app.id, url: cfg.launchers[id] ?? appUrl(app, ip) } : cfg.launchers[id] ? { url: cfg.launchers[id] } : undefined,
+          app: app ? { id: app.id, url: cfg.launchers[id] ?? appUrl(app, ip), iconUrl: app.iconUrl } : cfg.launchers[id] ? { url: cfg.launchers[id] } : undefined,
         };
       })
       .sort((a, b) => a.vmid - b.vmid);
@@ -400,7 +400,7 @@ export class RealAdapter implements Adapter {
           // Proxmox reports the normalised SMART wear value: percent of life left.
           wearout: typeof d.wearout === "number" ? d.wearout : undefined,
           usedBy: d.used,
-          note: h === "FAILED" ? "SMART says this disk is failing. Copy anything important off it and replace it." : undefined,
+          note: h === "FAILED" ? "Its own health check says it's failing. Copy anything important off it and replace it." : undefined,
         };
       });
     }).catch(() => []);

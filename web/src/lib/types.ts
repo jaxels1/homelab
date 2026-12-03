@@ -52,6 +52,8 @@ export interface GuestApp {
   id?: string;
   /** Where the launcher opens it. */
   url?: string;
+  /** Logo address, for apps from the CasaOS store. */
+  iconUrl?: string;
 }
 
 export interface Guest {

@@ -29,7 +29,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "@/client/api";
-import { Glyph, guestIcon } from "@/client/icons";
+import { GuestGlyph } from "@/client/icons";
 import { insights } from "@/client/insights";
 import { guestKind, isApp, useLive } from "@/client/store";
 import { ago, bytes, clock, diskSize, duration, pct, rate, rateText } from "@/lib/format";
@@ -579,7 +579,7 @@ function AppTile({ g }: { g: Guest }) {
   const sub = g.status === "installing" ? `Installing${g.progress !== undefined ? `, ${pct(g.progress)}` : ""}` : running ? (g.ip ?? `${guestKind(g)} ${g.vmid}`) : STATUS_TEXT[g.status];
   const inner = (
     <>
-      <Glyph name={guestIcon(g)} />
+      <GuestGlyph g={g} />
       <span className="nm">
         {g.name}
         <small>{sub}</small>
@@ -705,7 +705,7 @@ export const WIDGETS: Record<string, WidgetDef> = {
   tasks: { name: "Recent tasks", icon: ListChecks, sizes: ["m", "l"], size: "m", desc: "Backups, starts and installs as they finish.", Body: TasksW },
   backups: { name: "Backups", icon: History, sizes: ["s"], size: "s", desc: "The last 35 nights of backup results.", Body: BackupsW },
   temps: { name: "Temperatures", icon: Thermometer, sizes: ["s"], size: "s", desc: "CPU and disk temperatures and fan speed.", needs: "sensors", Body: TempsW },
-  disks: { name: "Disk health", icon: HardDrive, sizes: ["s", "m"], size: "m", desc: "SMART status for every disk.", Body: DisksW },
+  disks: { name: "Disk health", icon: HardDrive, sizes: ["s", "m"], size: "m", desc: "Whether each disk is healthy or wearing out.", Body: DisksW },
   updates: { name: "Updates", icon: Download, sizes: ["s"], size: "s", desc: "Package and Proxmox updates waiting to be installed.", Body: UpdatesW },
 };
 

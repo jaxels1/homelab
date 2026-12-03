@@ -341,7 +341,7 @@ function InstallForm({ app, onStarted }: { app: CatalogApp; onStarted: (task: st
           <input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} required />
         </label>
         <label className="fld">
-          <span>Machine</span>
+          <span>Runs on</span>
           <select
             value={node}
             onChange={(e) => {
@@ -499,19 +499,6 @@ function InstallForm({ app, onStarted }: { app: CatalogApp; onStarted: (task: st
           )}
         </div>
       )}
-      {app.ports.length > 0 && (
-        <div className="fld">
-          <span>Ports it uses</span>
-          <div className="ports">
-            {app.ports.map((p) => (
-              <span key={`${p.port}${p.protocol}`} className="pill line">
-                {p.port}/{p.protocol}, {p.label}
-              </span>
-            ))}
-          </div>
-          <small>Each app gets its own address on your network, so these never clash with other apps.</small>
-        </div>
-      )}
       {isVm && (
         <div className="form2">
           <label className="fld wide">
@@ -569,8 +556,8 @@ function InstallForm({ app, onStarted }: { app: CatalogApp; onStarted: (task: st
               <input type="number" min={1} max={nodeInfo?.cores ?? 64} value={cores} onChange={(e) => setCores(Math.max(1, Number(e.target.value) || 1))} />
             </label>
             <label className="fld">
-              <span>Memory, MB (1024 is 1 GB)</span>
-              <input type="number" min={128} step={128} value={mem} onChange={(e) => setMem(Math.max(128, Number(e.target.value) || 128))} />
+              <span>Memory, GB</span>
+              <input type="number" min={0.25} step={0.25} value={+(mem / 1024).toFixed(2)} onChange={(e) => setMem(Math.max(256, Math.round((Number(e.target.value) || 0.25) * 4) * 256))} />
             </label>
             <label className="fld">
               <span>Disk, GB</span>
@@ -579,11 +566,11 @@ function InstallForm({ app, onStarted }: { app: CatalogApp; onStarted: (task: st
           </div>
           <div className="form2">
             <label className="fld">
-              <span>ID</span>
+              <span>Machine number</span>
               <input className="mono" inputMode="numeric" value={vmid} onChange={(e) => setVmid(e.target.value.replace(/\D/g, ""))} placeholder={`${opts.nextId}, the next free one`} />
             </label>
             <label className="fld">
-              <span>Network bridge</span>
+              <span>Network</span>
               <select value={bridge} onChange={(e) => setBridge(e.target.value)}>
                 {opts.bridges.map((b) => (
                   <option key={b}>{b}</option>
@@ -620,9 +607,23 @@ function InstallForm({ app, onStarted }: { app: CatalogApp; onStarted: (task: st
                 </select>
               </label>
               <label className="fld">
-                <span>Mounted inside at</span>
+                <span>Folder inside the app</span>
                 <input className="mono" value={sharePath} onChange={(e) => setSharePath(e.target.value)} disabled={!share} spellCheck={false} />
               </label>
+            </div>
+          )}
+          {app.ports.length > 0 && (
+            <div className="fld">
+              <span>Network ports</span>
+              <div className="ports">
+                {app.ports.map((p) => (
+                  <span key={`${p.port}${p.protocol}`} className="pill line">
+                    {p.port}
+                    {p.protocol === "udp" ? " (UDP)" : ""}, {p.label}
+                  </span>
+                ))}
+              </div>
+              <small>Each app gets its own address on your network, so these never clash with other apps.</small>
             </div>
           )}
           <div className="trow2">

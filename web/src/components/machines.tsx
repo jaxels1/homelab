@@ -3,7 +3,7 @@
 import { ExternalLink, Plus, Power, RotateCw, Search } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
-import { Glyph, guestIcon } from "@/client/icons";
+import { GuestGlyph } from "@/client/icons";
 import { guestKind, useLive } from "@/client/store";
 import { bytes, duration, pct, plural } from "@/lib/format";
 import type { Guest } from "@/lib/types";
@@ -32,7 +32,7 @@ function Row({ g }: { g: Guest }) {
       }}
     >
       <div className="who">
-        <Glyph name={guestIcon(g)} />
+        <GuestGlyph g={g} />
         <div>
           <b>{g.name}</b>
           <small style={{ display: "flex", alignItems: "center", gap: 6 }}>

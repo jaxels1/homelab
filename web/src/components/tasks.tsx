@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, errText } from "@/client/api";
 import { useLive } from "@/client/store";
 import { ago, clock, duration } from "@/lib/format";
+import { explainFailure } from "@/lib/tasks";
 import type { LogLine, Task, TaskDetail } from "@/lib/types";
 import { CopyBox, Sheet, Spinner } from "./ui";
 
@@ -89,7 +90,7 @@ export function LogView({ lines, fresh, tall, empty = "Waiting for the first lin
 export function TaskStatusLine({ t }: { t: Task }) {
   if (t.status === "running") return <>Running, started {ago(t.start)}</>;
   const took = t.end ? duration(t.end - t.start) : "";
-  if (t.status === "error") return <>Failed {ago(t.end ?? t.start)}{t.exit ? `: ${t.exit}` : ""}</>;
+  if (t.status === "error") return <>Failed {ago(t.end ?? t.start)}{t.exit ? `: ${explainFailure(t.exit) ?? t.exit}` : ""}</>;
   return <>Done {ago(t.end ?? t.start)}{took ? `, took ${took}` : ""}</>;
 }
 
@@ -163,7 +164,8 @@ function TaskDetailView({ id, back }: { id: string; back: () => void }) {
             <p className="note warn">
               <CircleAlert size={15} />
               <span>
-                <b>This task failed.</b> The last lines of the log usually say why.
+                <b>This task failed.</b> {explainFailure(detail.exit) ?? "The last lines of the log usually say why."}
+                {detail.exit && explainFailure(detail.exit) && <small style={{ display: "block", marginTop: 4, opacity: 0.75 }}>Proxmox said: {detail.exit}</small>}
               </span>
             </p>
           )}

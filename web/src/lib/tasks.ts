@@ -32,13 +32,13 @@ const FIXED: Record<string, string> = {
   aptupdate: "Check for updates",
   srvreload: "Reload a service",
   srvrestart: "Restart a service",
-  startall: "Start guests after boot",
-  stopall: "Stop guests for shutdown",
+  startall: "Start machines after boot",
+  stopall: "Stop machines for shutdown",
   download: "Download a file",
   imgdel: "Delete a file",
   aptinstall: "Install packages",
   vncproxy: "Open a console",
-  vncshell: "Open the host shell",
+  vncshell: "Open the server command line",
   termproxy: "Open a console",
   spiceproxy: "Open a console",
   "oci-pull": "Download an app image",
@@ -47,13 +47,28 @@ const FIXED: Record<string, string> = {
 export function taskTitle(type: string, target: string | undefined, name?: string): string {
   if (FIXED[type]) return FIXED[type];
   const verb = VERB[type];
-  const what = name ?? (target ? `guest ${target}` : "");
+  const what = name ?? (target ? `machine ${target}` : "");
   if (verb) {
-    if (type === "vzdump" && !target) return "Back up all guests";
+    if (type === "vzdump" && !target) return "Back up all machines";
     return what ? `${verb} ${what}` : verb;
   }
   const words = type.replace(/[-_]+/g, " ");
   return what ? `${words[0].toUpperCase()}${words.slice(1)}: ${what}` : `${words[0]?.toUpperCase() ?? ""}${words.slice(1)}`;
+}
+
+/** What a Proxmox failure message means, in plain words, with what to do. Undefined when it's not a known kind. */
+export function explainFailure(exit: string | undefined): string | undefined {
+  if (!exit) return undefined;
+  const e = exit.toLowerCase();
+  if (/i\/o error|input\/output error|read-only file system/.test(e)) return "A disk couldn't be written to. It may be failing: check Storage.";
+  if (/no space left|not enough space|out of space|quota exceeded|disk full/.test(e)) return "A disk ran out of space. Free some up or pick a different place to keep it.";
+  if (/out of memory|cannot allocate memory|oom/.test(e)) return "The server ran out of memory. Stop another machine or pick a smaller size.";
+  if (/timeout|timed out|got timeout/.test(e)) return "It took too long and gave up. Try again; if it keeps happening, restart the machine.";
+  if (/permission|not allowed|403|forbidden/.test(e)) return "The dashboard isn't allowed to do that on this server.";
+  if (/could not resolve|name resolution|network is unreachable|connection refused|unable to connect|no route to host/.test(e)) return "Couldn't reach the internet or the other machine. Check the network, then try again.";
+  if (/already running/.test(e)) return "It was already running.";
+  if (/\blocked\b|can.t lock|lock file/.test(e)) return "Something else was already changing this machine. Wait a minute and try again.";
+  return undefined;
 }
 
 /** Parse the node out of a Proxmox UPID: `UPID:node:pid:pstart:starttime:type:id:user:` */

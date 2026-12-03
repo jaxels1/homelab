@@ -4,7 +4,7 @@ import { Command } from "cmdk";
 import { Database, ExternalLink, Gauge, House, LayoutGrid, ListChecks, Palette as PaletteIcon, Pencil, RefreshCw, Search, Server, Settings, Wind } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Glyph, guestIcon } from "@/client/icons";
+import { Glyph, GuestGlyph } from "@/client/icons";
 import { NO_GUESTS, guestKind, useLive } from "@/client/store";
 import { CATALOG } from "@/lib/catalog";
 
@@ -96,7 +96,7 @@ export function Palette() {
                   .filter((g) => !g.template)
                   .map((g) => (
                     <Command.Item key={g.id} value={`machine ${g.name} ${g.vmid} ${g.node} ${g.ip ?? ""}`} onSelect={() => run(() => useLive.getState().openGuest(g.id))}>
-                      <Glyph name={guestIcon(g)} size={14} />
+                      <GuestGlyph g={g} size={14} />
                       {g.name}
                       <small>
                         {guestKind(g)} {g.vmid}

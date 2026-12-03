@@ -79,7 +79,7 @@ export function AppearanceControls({ initial }: { initial?: Appearance }) {
       </div>
 
       <div className="hexrow">
-        <label className="fld">
+        <label className="fld" style={!custom && isHex(hex) ? { display: "none" } : undefined}>
           <span>Color code</span>
           <input
             value={hex}

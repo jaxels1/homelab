@@ -38,7 +38,7 @@ function CreateShare({ open, onClose, view, onDone }: { open: boolean; onClose: 
       open={open}
       onClose={onClose}
       title="New shared folder"
-      sub="A folder on the host that several containers can read and write."
+      sub="A folder on your server that several apps can read and write."
       footer={
         <>
           <p className="err">{err?.m}</p>
@@ -102,7 +102,7 @@ function AttachShare({ share, onClose, onDone }: { share: Share | null; onClose:
     try {
       const r = await api<{ needsRestart: boolean }>("/api/shares/attach", { body: { share: share.id, id, path } });
       const g = guests.find((x) => x.id === id);
-      toast({ text: `${share.name} is now at ${path} in ${g?.name ?? "the container"}`, sub: r.needsRestart ? "Restart the container to see it." : undefined });
+      toast({ text: `${share.name} is now at ${path} in ${g?.name ?? "the app"}`, sub: r.needsRestart ? "Restart the app to see it." : undefined });
       onDone();
     } catch (e) {
       setErr(errText(e));
@@ -114,8 +114,8 @@ function AttachShare({ share, onClose, onDone }: { share: Share | null; onClose:
     <Modal
       open={!!share}
       onClose={onClose}
-      title={`Add ${share?.name ?? ""} to a container`}
-      sub="Containers on the same node can use it like a local folder. Virtual machines need a network share instead."
+      title={`Give an app access to ${share?.name ?? ""}`}
+      sub="The app sees it as one of its own folders. Apps on the same server only; full computers (VMs) need a network share instead."
       footer={
         <>
           <p className="err">{err}</p>
@@ -123,7 +123,7 @@ function AttachShare({ share, onClose, onDone }: { share: Share | null; onClose:
             Cancel
           </button>
           <button className="btn pri sm" type="submit" form="attach-form" disabled={busy || !id || !path.startsWith("/")}>
-            {busy && <Spinner size={13} />}Add folder
+            {busy && <Spinner size={13} />}Give access
           </button>
         </>
       }
@@ -138,7 +138,7 @@ function AttachShare({ share, onClose, onDone }: { share: Share | null; onClose:
       >
         {cands.length ? (
           <label className="fld">
-            <span>Container</span>
+            <span>App</span>
             <select value={id} onChange={(e) => setId(e.target.value)}>
               {cands.map((g) => (
                 <option key={g.id} value={g.id}>
@@ -148,10 +148,10 @@ function AttachShare({ share, onClose, onDone }: { share: Share | null; onClose:
             </select>
           </label>
         ) : (
-          <p className="empty">No other containers on {share?.node}.</p>
+          <p className="empty">No other apps on {share?.node} can use shared folders.</p>
         )}
         <label className="fld">
-          <span>Folder inside the container</span>
+          <span>Folder inside the app</span>
           <input className="mono" value={path} onChange={(e) => setPath(e.target.value)} spellCheck={false} />
         </label>
       </form>
@@ -193,7 +193,7 @@ export function Storage() {
         <div>
           <p className="lbl">{view ? `${bytes(used)} used of ${bytes(total)}` : "Reading pools and disks"}</p>
           <h1>Storage</h1>
-          {bad.length > 0 && <p className="hsub alert-ink">{bad.length === 1 ? `${bad[0].dev.replace("/dev/", "")} needs attention.` : `${bad.length} disks need attention.`}</p>}
+          {bad.length > 0 && <p className="hsub alert-ink">{bad.length === 1 ? `Disk ${bad[0].dev.replace("/dev/", "")} needs attention. Details below.` : `${bad.length} disks need attention. Details below.`}</p>}
         </div>
         <div className="acts">
           <button className="btn pri sm" type="button" onClick={() => setCreating(true)} disabled={!view}>
@@ -217,8 +217,8 @@ export function Storage() {
         <>
           <section className="section" aria-labelledby="pools-h">
             <header>
-              <h2 id="pools-h">Pools</h2>
-              <p>Where machines keep their disks, backups and templates.</p>
+              <h2 id="pools-h">Storage pools</h2>
+              <p>Space your apps and machines use for their files, backups and installers.</p>
             </header>
             <div className="poolgrid">
               {view.pools.map((p) => {
@@ -242,10 +242,9 @@ export function Storage() {
                     </div>
                     <Meter value={u} thick tone={p.atRisk || u > 0.9 ? "bad" : undefined} />
                     <div className="tagrow">
-                      <span className="pill line">{p.type}</span>
                       {p.content.slice(0, 4).map((c) => (
                         <span key={c} className="pill line">
-                          {({ images: "VM disks", rootdir: "Container disks", backup: "Backups", iso: "ISOs", vztmpl: "Templates", snippets: "Snippets", import: "Imports" } as Record<string, string>)[c] ?? c}
+                          {({ images: "VM disks", rootdir: "App disks", backup: "Backups", iso: "Installers", vztmpl: "App templates", snippets: "Scripts", import: "Imports" } as Record<string, string>)[c] ?? c}
                         </span>
                       ))}
                       {p.shared && <span className="pill line">Shared</span>}
@@ -259,7 +258,7 @@ export function Storage() {
           <section className="section" aria-labelledby="disks-h">
             <header>
               <h2 id="disks-h">Disks</h2>
-              <p>SMART health as reported by each node.</p>
+              <p>Each disk checks its own health. Replace one before it fails.</p>
             </header>
             <div className="table">
               {view.disks.map((d) => (
@@ -287,14 +286,14 @@ export function Storage() {
                   </span>
                 </div>
               ))}
-              {!view.disks.length && <p className="empty" style={{ padding: 18 }}>No disks reported. The API token may need the Sys.Audit permission.</p>}
+              {!view.disks.length && <p className="empty" style={{ padding: 18 }}>No disks reported. The dashboard may not have permission to read disk health.</p>}
             </div>
           </section>
 
           <section className="section" aria-labelledby="shares-h">
             <header>
               <h2 id="shares-h">Shared folders</h2>
-              <p>One folder, many containers. Good for media libraries and photo backups.</p>
+              <p>One folder that several apps can use. Good for movies, music and photos.</p>
             </header>
             {fresh?.setup && (
               <div className="note" style={{ flexDirection: "column", marginBottom: 12 }}>
@@ -329,14 +328,14 @@ export function Storage() {
                         ))
                       ) : (
                         <span className="sub" style={{ margin: 0 }}>
-                          Not in any container yet
+                          No app uses it yet
                         </span>
                       )}
                     </div>
                   </div>
                   <button className="btn ghost sm" type="button" onClick={() => setAttach(s)}>
                     <Plus size={14} />
-                    Add to container
+                    Give an app access
                   </button>
                 </div>
               ))}

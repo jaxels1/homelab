@@ -68,6 +68,18 @@ export function Glyph({ name, size = 16, className = "glyph" }: { name?: string;
   );
 }
 
+/** A machine's icon: the store logo when it has one, else the catalog or kind icon. */
+export function GuestGlyph({ g, size = 16, className = "glyph" }: { g: Pick<Guest, "app" | "type">; size?: number; className?: string }) {
+  if (g.app?.iconUrl)
+    return (
+      <span className={`${className} pic`} aria-hidden="true">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={g.app.iconUrl} alt="" loading="lazy" referrerPolicy="no-referrer" />
+      </span>
+    );
+  return <Glyph name={guestIcon(g)} size={size} className={className} />;
+}
+
 export function guestIcon(g: Pick<Guest, "app" | "type">): string {
   const a = g.app?.id ? CATALOG_BY_ID[g.app.id] : undefined;
   return a?.icon ?? (g.type === "qemu" ? "monitor" : "box");

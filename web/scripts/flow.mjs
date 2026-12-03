@@ -29,6 +29,12 @@ await step("install an app and watch it finish", async () => {
   await page.goto(base + "/apps?app=filebrowser", { waitUntil: "networkidle" });
   const sheet = page.getByRole("dialog");
   await sheet.getByRole("textbox", { name: "Name" }).fill(`Files ${Date.now() % 1000}`);
+  // Apps with a sign-in ask for a password, typed twice.
+  const pw = sheet.locator('input[type="password"]');
+  if (await pw.count()) {
+    await pw.nth(0).fill("demo-password-123");
+    await pw.nth(1).fill("demo-password-123");
+  }
   await sheet.getByRole("button", { name: /^Install File Browser/ }).click();
   await sheet.getByRole("log").waitFor();
   await sheet.getByRole("link", { name: /^Open/ }).waitFor({ timeout: 45000 });

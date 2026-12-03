@@ -4,7 +4,7 @@ import { ExternalLink, Minus, Monitor, Plus, Power, RotateCw, Square, SquareTerm
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api, errHint, errText } from "@/client/api";
-import { Glyph, guestIcon } from "@/client/icons";
+import { GuestGlyph } from "@/client/icons";
 import { guestKind, useLive } from "@/client/store";
 import { CATALOG_BY_ID, signInFor } from "@/lib/catalog";
 import { bytes, duration, gb, pct, plural } from "@/lib/format";
@@ -265,7 +265,7 @@ export function GuestSheet() {
       label={show ? `${show.name} details` : "Machine details"}
       title={show?.name ?? ""}
       sub={show ? `${guestKind(show)} ${show.vmid} on ${show.node}` : undefined}
-      icon={show && <Glyph name={guestIcon(show)} size={22} className="glyph lg" />}
+      icon={show && <GuestGlyph g={show} size={22} className="glyph lg" />}
     >
       {show && (
         <>

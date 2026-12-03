@@ -289,7 +289,7 @@ export class DemoLab implements Adapter {
         health: "warning",
         tempC: 39,
         usedBy: "ZFS pool tank",
-        note: "8 reallocated sectors and 2 waiting to be reallocated. Copy anything important off it and plan a replacement.",
+        note: "It has started to wear out: 8 bad spots so far and 2 more failing. Copy anything important off it and plan a replacement.",
       },
       { node: "pve-attic", dev: "/dev/nvme0n1", model: "WD_BLACK SN770 500GB", serial: "23071A801234", size: 500 * 1e9, kind: "nvme", health: "ok", wearout: 96, tempC: 41, usedBy: "Proxmox VE and local-lvm" },
     ];
@@ -331,7 +331,7 @@ export class DemoLab implements Adapter {
       push({
         node: "pve-home",
         type: "vzdump",
-        title: "Back up all guests",
+        title: "Back up all machines",
         user: "root@pam",
         start,
         end: start + (failed ? 1260 : 1840),
@@ -429,13 +429,13 @@ export class DemoLab implements Adapter {
 
   // A newer dashboard and a newer Jellyfin image, so the Updates button has something to show.
   private updateItems: UpdateItem[] = [
-    { id: "dashboard", kind: "dashboard", name: "Dashboard", detail: "v0.1.2 to v0.2.0", notes: "- Pick a password while installing an app\n- An Update button when something has an update\n- App logs open from the app's page" },
+    { id: "dashboard", kind: "dashboard", name: "Dashboard", detail: "v0.5.1 to v0.6.0", notes: "- Plainer words across the dashboard\n- Store app logos on the Machines page" },
     { id: "pve-home/lxc/104", kind: "app", name: "Jellyfin", detail: "New version of Jellyfin" },
   ];
   private updatesCheckedAt = Date.now();
 
   async updates(): Promise<UpdatesView> {
-    return { items: this.updateItems, checkedAt: this.updatesCheckedAt, checking: false, current: "v0.1.2" };
+    return { items: this.updateItems, checkedAt: this.updatesCheckedAt, checking: false, current: "v0.5.1" };
   }
 
   async checkUpdates(): Promise<UpdatesView> {
@@ -878,7 +878,7 @@ export class DemoLab implements Adapter {
       uptime: 0,
       tags: ["steroids", `app-${app.id}`],
       template: false,
-      app: { id: app.id, url },
+      app: { id: app.id, url, iconUrl: app.iconUrl },
       ip: undefined,
       progress: 0,
       onboot: req.onboot ?? true,
