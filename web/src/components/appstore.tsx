@@ -120,7 +120,11 @@ function Installing({ task, app, chosen, onDone }: { task: string; app: CatalogA
             <>
               <b>One more step: finish its installer.</b>
               <span className="sub" style={{ margin: 0 }}>
-                {app.name} is waiting on its own screen. Open it and follow the steps there. When the installer is done, sign in like this:
+                {app.name} is waiting on its own screen.{" "}
+                {app.vm
+                  ? "Open it right away: Windows asks you to press any key to start its installer. If you miss it, click Send Ctrl+Alt+Del and press a key when asked."
+                  : "Open it and follow the steps there."}{" "}
+                When the installer is done, sign in like this:
               </span>
               <Link className="btn pri sm" href={`/screen?id=${encodeURIComponent(screen)}`} onClick={onDone} style={{ alignSelf: "flex-start" }}>
                 <Monitor size={14} />
@@ -529,11 +533,11 @@ function InstallForm({ app, onStarted }: { app: CatalogApp; onStarted: (task: st
               <input className="mono" value={isoUrl} onChange={(e) => setIsoUrl(e.target.value)} placeholder="https://…/installer.iso" inputMode="url" spellCheck={false} />
               {app.isoPage && (
                 <small>
-                  Copy the download link from{" "}
+                  {app.isoHelp ? "Get it from " : "Copy the download link from "}
                   <a href={app.isoPage} target="_blank" rel="noreferrer">
                     {new URL(app.isoPage).host}
                   </a>
-                  .
+                  . {app.isoHelp}
                 </small>
               )}
             </label>

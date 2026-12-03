@@ -1,4 +1,5 @@
 import {
+  AppWindow,
   Box,
   Clapperboard,
   Cloud,
@@ -13,6 +14,7 @@ import {
   House,
   Images,
   KeyRound,
+  Laptop,
   LockKeyhole,
   Monitor,
   Pickaxe,
@@ -53,6 +55,8 @@ const MAP: Record<string, LucideIcon> = {
   swords: Swords,
   box: Box,
   monitor: Monitor,
+  laptop: Laptop,
+  "app-window": AppWindow,
 };
 
 export function Glyph({ name, size = 16, className = "glyph" }: { name?: string; size?: number; className?: string }) {

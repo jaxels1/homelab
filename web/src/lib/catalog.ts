@@ -5,7 +5,7 @@
  * - `vm-iso`: a virtual machine booted from the vendor's installer ISO.
  */
 
-export type Category = "gaming" | "nas" | "media" | "network" | "home";
+export type Category = "gaming" | "nas" | "media" | "network" | "home" | "desktop";
 export type InstallKind = "oci" | "compose" | "vm-iso";
 export type Tier = "light" | "standard" | "heavy";
 
@@ -37,7 +37,11 @@ export interface CatalogApp {
   isoPage?: string;
   isoFile?: string;
   /** The dashboard can find and download the newest installer itself. */
-  isoLatest?: "truenas" | "omv";
+  isoLatest?: "truenas" | "omv" | "ubuntu";
+  /** Step-by-step help for getting the installer link, when the dashboard can't fetch it itself. */
+  isoHelp?: string;
+  /** Windows needs different virtual hardware: UEFI, a TPM for 11, and a disk and network card it has drivers for. */
+  vm?: { os: "win10" | "win11" };
   /** NAS apps keep files on a second disk; this is its starting size in GB. */
   dataDiskGB?: number;
   ports: AppPort[];
@@ -66,6 +70,7 @@ export const CATEGORIES: { id: Category; name: string }[] = [
   { id: "network", name: "Networking" },
   { id: "home", name: "Productivity & Smart Home" },
   { id: "gaming", name: "Gaming" },
+  { id: "desktop", name: "Desktop computers" },
 ];
 
 const r = (cores: number, memoryMB: number, diskGB: number): Resources => ({ cores, memoryMB, diskGB });
@@ -211,6 +216,61 @@ export const CATALOG: CatalogApp[] = [
     web: { port: 80, scheme: "http" },
     resources: { light: r(1, 2048, 16), standard: r(2, 4096, 16), heavy: r(4, 8192, 32) },
     website: "https://www.openmediavault.org",
+  },
+  {
+    id: "ubuntu-desktop",
+    name: "Ubuntu Desktop",
+    tagline: "A full Linux desktop you use in the browser",
+    description:
+      "A complete computer with a desktop, web browser and apps, running as a virtual machine. The dashboard downloads the newest long-term release, makes the machine and starts the installer. You click through the installer on its screen, right here in the dashboard.",
+    category: "desktop",
+    icon: "laptop",
+    kind: "vm-iso",
+    isoPage: "https://ubuntu.com/download/desktop",
+    isoFile: "ubuntu-desktop.iso",
+    isoLatest: "ubuntu",
+    ports: [],
+    resources: { light: r(2, 4096, 32), standard: r(4, 8192, 64), heavy: r(6, 16384, 128) },
+    note: "Ubuntu Desktop wants 4 GB of memory and runs best with 8. The installer is about 6 GB, so the first download takes a while.",
+    website: "https://ubuntu.com/desktop",
+  },
+  {
+    id: "windows-11",
+    name: "Windows 11",
+    tagline: "A Windows PC on your server",
+    description:
+      "Windows 11 as a virtual machine, with the secure boot and TPM chip it requires already set up. You get the installer link from Microsoft's site, then click through Windows setup on its screen, right here in the dashboard.",
+    category: "desktop",
+    icon: "app-window",
+    kind: "vm-iso",
+    vm: { os: "win11" },
+    isoPage: "https://www.microsoft.com/software-download/windows11",
+    isoFile: "Win11",
+    isoHelp:
+      "On Microsoft's page, find \"Download Windows 11 Disk Image (ISO) for x64 devices\", pick Windows 11 and click Download. Pick your language and click Confirm. Then right-click \"64-bit Download\", choose Copy link, and paste it here. The link works for 24 hours.",
+    ports: [],
+    resources: { light: r(2, 4096, 64), standard: r(4, 8192, 80), heavy: r(8, 16384, 128) },
+    note: "Windows 11 needs at least 4 GB of memory and 64 GB of disk, and runs much better with 8 GB. To activate it you need your own Windows license key.",
+    website: "https://www.microsoft.com/windows",
+  },
+  {
+    id: "windows-10",
+    name: "Windows 10",
+    tagline: "The previous Windows, for older programs",
+    description:
+      "Windows 10 as a virtual machine. You get the installer link from Microsoft's site, then click through Windows setup on its screen, right here in the dashboard.",
+    category: "desktop",
+    icon: "app-window",
+    kind: "vm-iso",
+    vm: { os: "win10" },
+    isoPage: "https://www.microsoft.com/software-download/windows10ISO",
+    isoFile: "Win10",
+    isoHelp:
+      "Microsoft's page only offers the file when it thinks you're not on Windows. Open it on a phone or Mac, or in Edge press F12, then Ctrl+Shift+M, and reload. Pick Windows 10, your language and \"64-bit Download\", copy that link and paste it here. The link works for 24 hours.",
+    ports: [],
+    resources: { light: r(2, 4096, 48), standard: r(4, 8192, 64), heavy: r(8, 16384, 128) },
+    note: "Microsoft stopped security updates for Windows 10 in October 2025 unless you pay for extended updates. Pick Windows 11 unless a program needs 10. You need your own license key to activate it.",
+    website: "https://www.microsoft.com/windows",
   },
   {
     id: "syncthing",
@@ -503,6 +563,9 @@ const LOGIN: Record<string, { user?: string; how: string; skipped?: string }> = 
   "minecraft-bedrock": { how: "There's no sign-in. Join from Minecraft with this app's address, port 19132." },
   openmediavault: { user: "admin", how: "The password is openmediavault. Change it right after you sign in." },
   truenas: { user: "truenas_admin", how: "Use the password you set in the TrueNAS installer." },
+  "ubuntu-desktop": { how: "Use the user name and password you make in the Ubuntu installer. Open it any time with Show screen on its page." },
+  "windows-11": { how: "Use the account you make during Windows setup. Open it any time with Show screen on its page." },
+  "windows-10": { how: "Use the account you make during Windows setup. Open it any time with Show screen on its page." },
 };
 
 /** How to sign in to an app after installing it, or a plain fallback. */

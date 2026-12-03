@@ -54,7 +54,29 @@ export function omvFromRedirect(location: string | undefined): LatestIso | null 
   return m ? { name: m[2], url: `https://downloads.sourceforge.net/project/openmediavault/iso/${m[1]}/${m[2]}`, version: m[1] } : null;
 }
 
-async function lookup(kind: "truenas" | "omv"): Promise<LatestIso | null> {
+/** The newest long-term-support series on releases.ubuntu.com (even year, .04), such as 26.04. Exported for tests. */
+export function newestUbuntuLts(page: string): string | null {
+  const series = [...page.matchAll(/href="(\d{2})\.04\/"/g)].map((m) => Number(m[1])).filter((y) => y % 2 === 0);
+  return series.length ? `${Math.max(...series)}.04` : null;
+}
+
+/** The newest desktop ISO in a series folder, which holds its point releases (26.04, 26.04.1...). Exported for tests. */
+export function ubuntuDesktopIso(page: string, series: string): LatestIso | null {
+  const found = [...page.matchAll(/ubuntu-(\d+\.\d+(?:\.\d+)*)-desktop-amd64\.iso/g)].map((m) => m[1]).filter((v) => v.startsWith(series));
+  const best = found.sort((a, b) => cmpVersion(b, a))[0];
+  return best ? { name: `ubuntu-${best}-desktop-amd64.iso`, url: `https://releases.ubuntu.com/${series}/ubuntu-${best}-desktop-amd64.iso`, version: best } : null;
+}
+
+export type IsoKind = "truenas" | "omv" | "ubuntu";
+
+async function lookup(kind: IsoKind): Promise<LatestIso | null> {
+  if (kind === "ubuntu") {
+    const root = await get("https://releases.ubuntu.com/");
+    const series = root.status === 200 ? newestUbuntuLts(root.body) : null;
+    if (!series) return null;
+    const dir = await get(`https://releases.ubuntu.com/${series}/`);
+    return dir.status === 200 ? ubuntuDesktopIso(dir.body, series) : null;
+  }
   if (kind === "truenas") {
     // The download page links the current release; the full file server listing is over 10 MB.
     let r = await get("https://www.truenas.com/download-truenas-scale/");
@@ -66,7 +88,7 @@ async function lookup(kind: "truenas" | "omv"): Promise<LatestIso | null> {
 }
 
 /** The newest installer for an app, or null when it can't be found right now (the person can still paste a link). */
-export async function latestIso(kind: "truenas" | "omv"): Promise<LatestIso | null> {
+export async function latestIso(kind: IsoKind): Promise<LatestIso | null> {
   const hit = cache.get(kind);
   if (hit && Date.now() - hit.at < FRESH) return hit.iso;
   const iso = await lookup(kind).catch(() => null);

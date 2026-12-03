@@ -821,7 +821,9 @@ export class DemoLab implements Adapter {
           ? { name: "TrueNAS-SCALE-25.10.8.iso", url: "https://download.sys.truenas.net/TrueNAS-SCALE-Goldeye/25.10.8/TrueNAS-SCALE-25.10.8.iso", version: "25.10.8" }
           : appId === "openmediavault"
             ? { name: "openmediavault_8.3.1-amd64.iso", url: "https://downloads.sourceforge.net/project/openmediavault/iso/8.3.1/openmediavault_8.3.1-amd64.iso", version: "8.3.1" }
-            : undefined,
+            : appId === "ubuntu-desktop"
+              ? { name: "ubuntu-26.04.1-desktop-amd64.iso", url: "https://releases.ubuntu.com/26.04/ubuntu-26.04.1-desktop-amd64.iso", version: "26.04.1" }
+              : undefined,
     };
   }
 
@@ -907,6 +909,7 @@ export class DemoLab implements Adapter {
     }
     add(700, `Creating ${type === "qemu" ? "VM" : "container"} ${vmid} on ${pool.name} (${req.diskGB} GB)`, 0.56);
     if (type === "qemu" && app.dataDiskGB && req.dataDiskGB) add(400, `Adding a ${req.dataDiskGB} GB disk for your files`, 0.58);
+    if (app.vm) add(400, `Windows hardware: UEFI firmware${app.vm.os === "win11" ? ", secure boot and a TPM 2.0 chip" : ""}, SATA disk, Intel network card`, 0.59);
     add(600, `Cores ${req.cores}, memory ${req.memoryMB} MB${type === "lxc" ? ", unprivileged" : ""}`, 0.6);
     add(500, `Network: eth0 on ${req.bridge ?? "vmbr0"}, ${req.ip ? `address ${req.ip}` : "address from DHCP"}`, 0.64);
     if (share) add(400, `Mounting shared folder ${share.name} (${share.hostPath}) at ${req.share!.path}`, 0.67);
@@ -919,6 +922,8 @@ export class DemoLab implements Adapter {
     if (app.web) {
       add(900, `Waiting for ${app.name} to answer on port ${req.webPort ?? app.web.port}`, 0.94);
       add(1200, `${app.name} answered. Ready at ${url}`, 1);
+    } else if (type === "qemu") {
+      add(1200, `${app.name} is booting its installer. Open its screen to finish setup.`, 1);
     } else {
       add(1200, `${app.name} is running. Players connect to ${ip}`, 1);
     }

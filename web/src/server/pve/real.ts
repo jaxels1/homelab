@@ -133,6 +133,36 @@ const jobs: Map<string, Job> = ((globalThis as unknown as { __steroidsJobs?: Map
 
 /* ------------------------------------------------------------------ adapter */
 
+/**
+ * The disks, network card and firmware for an app's virtual machine. Linux gets Proxmox's fast virtio hardware.
+ * Windows has no drivers for that during setup, so it gets a SATA disk and an Intel e1000 card, which it knows out of
+ * the box, plus UEFI; Windows 11 also gets secure boot keys and a TPM 2.0 chip, which it requires. Exported for tests.
+ */
+export function vmHardware(app: CatalogApp, storage: string, diskGB: number, dataDiskGB: number | undefined, bridge: string): Record<string, string | number> {
+  if (app.vm) {
+    const win11 = app.vm.os === "win11";
+    return {
+      ostype: app.vm.os,
+      machine: "q35",
+      bios: "ovmf",
+      efidisk0: `${storage}:1,efitype=4m${win11 ? ",pre-enrolled-keys=1" : ""}`,
+      ...(win11 ? { tpmstate0: `${storage}:1,version=v2.0` } : {}),
+      sata0: `${storage}:${diskGB}`,
+      net0: `e1000,bridge=${bridge}`,
+      boot: "order=sata0;ide2",
+    };
+  }
+  return {
+    ostype: "l26",
+    scsihw: "virtio-scsi-single",
+    scsi0: `${storage}:${diskGB},iothread=1`,
+    // NAS systems install onto the first disk and keep your files on a second one.
+    ...(app.dataDiskGB && dataDiskGB ? { scsi1: `${storage}:${dataDiskGB},iothread=1` } : {}),
+    net0: `virtio,bridge=${bridge}`,
+    boot: "order=scsi0;ide2",
+  };
+}
+
 /** The helper's sign-in for screens, reused for an hour (Proxmox accepts it for two). */
 let screenSignIn: { at: number; auth: SignedIn } | null = null;
 async function screenAuth(fresh = false): Promise<SignedIn> {
@@ -955,14 +985,8 @@ export class RealAdapter implements Adapter {
         cores: req.cores,
         memory: req.memoryMB,
         cpu: "host",
-        ostype: "l26",
-        scsihw: "virtio-scsi-single",
-        scsi0: `${req.storage}:${req.diskGB},iothread=1`,
-        // NAS systems install onto the first disk and keep your files on a second one.
-        ...(app.dataDiskGB && req.dataDiskGB ? { scsi1: `${req.storage}:${req.dataDiskGB},iothread=1` } : {}),
+        ...vmHardware(app, req.storage, req.diskGB, req.dataDiskGB, bridge),
         ide2: `${iso},media=cdrom`,
-        net0: `virtio,bridge=${bridge}`,
-        boot: "order=scsi0;ide2",
         agent: 1,
         onboot: req.onboot ? 1 : 0,
         tags,
@@ -975,6 +999,7 @@ export class RealAdapter implements Adapter {
       await c.waitTask(s, sub(0.9));
       const consoleUrl = `${c.origin.origin}/?console=kvm&novnc=1&vmid=${vmid}&vmname=${encodeURIComponent(hostname)}&node=${node}&resize=off`;
       log(`${req.name} is booting its installer. Open its screen to finish setup.`, 1);
+      if (app.vm) log(`Windows asks you to press a key to start from the installer. If you missed it, click Send Ctrl+Alt+Del on its screen and press a key when asked.`);
       return { guest: gid, consoleUrl };
     }
 
