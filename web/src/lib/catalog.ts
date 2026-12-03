@@ -45,6 +45,11 @@ export interface CatalogApp {
   env?: Record<string, string>;
   /** Extra `docker run` flags an `oci` app needs, such as capabilities. */
   dockerArgs?: string;
+  /**
+   * Apps whose first password can be chosen in the install form. `env` lists the variables that receive it;
+   * `filebrowser` hands File Browser a bcrypt hash for its first user.
+   */
+  password?: { label: string; user?: string; min: number; env?: string[]; filebrowser?: boolean };
   /** One plain sentence shown before install when something needs attention. */
   note?: string;
   website: string;
@@ -146,7 +151,8 @@ export const CATALOG: CatalogApp[] = [
     web: { port: 80, scheme: "http" },
     resources: { light: r(1, 256, 2), standard: r(1, 512, 4), heavy: r(2, 1024, 8) },
     dataPath: "/srv",
-    note: "Newer versions make a random first password. Open Logs after install to copy it; the user name is admin.",
+    note: "Sign in as admin. Pick a password below, or leave it empty and copy the random one from Logs after install.",
+    password: { label: "Password for admin", user: "admin", min: 12, filebrowser: true },
     website: "https://filebrowser.org",
     featured: true,
   },
@@ -235,6 +241,7 @@ export const CATALOG: CatalogApp[] = [
     web: { port: 80, scheme: "http", path: "/admin" },
     resources: { light: r(1, 256, 2), standard: r(1, 512, 4), heavy: r(2, 1024, 4) },
     note: "Give it a fixed address under Advanced, so your router can point at it.",
+    password: { label: "Password for the admin page", min: 8, env: ["FTLCONF_webserver_api_password"] },
     website: "https://pi-hole.net",
     featured: true,
   },
@@ -272,6 +279,8 @@ export const CATALOG: CatalogApp[] = [
     ],
     web: { port: 81, scheme: "http" },
     resources: { light: r(1, 512, 4), standard: r(1, 1024, 4), heavy: r(2, 1024, 8) },
+    password: { label: "Password for admin@example.com", user: "admin@example.com", min: 8, env: ["INITIAL_ADMIN_PASSWORD"] },
+    env: { INITIAL_ADMIN_EMAIL: "admin@example.com" },
     website: "https://nginxproxymanager.com",
   },
   {
@@ -437,6 +446,7 @@ export const CATALOG: CatalogApp[] = [
     ],
     resources: { light: r(2, 4096, 16), standard: r(2, 6144, 16), heavy: r(4, 8192, 24) },
     env: { SERVER_NAME: "Homelab", WORLD_NAME: "Dedicated", SERVER_PASS: "change-me" },
+    password: { label: "Server password (friends type it to join)", min: 5, env: ["SERVER_PASS"] },
     note: "Change the server password in the app's settings before friends join.",
     website: "https://github.com/lloesche/valheim-server-docker",
   },
@@ -465,8 +475,13 @@ export const CATALOG_BY_ID: Record<string, CatalogApp> = Object.fromEntries(CATA
  * and many images stop right after starting there. No $, quotes or backticks, since it is pasted into a root shell
  * inside double quotes.
  */
-export function dockerSetup(app: CatalogApp, webPort?: number | string): string {
+export function dockerSetup(app: CatalogApp, webPort?: number | string, opts: { password?: boolean } = {}): string {
   if (!app.image) return "";
+  // With a chosen password: the helper drops it in /root/.app-password (never in this text), the script reads it
+  // into PW, hands it to the app, then deletes the file. Only used by the helper, which runs no host shell.
+  const pw = opts.password && app.password ? app.password : undefined;
+  const pwEnv = pw?.env?.map((k) => `-e ${k}="$PW"`) ?? [];
+  const pwArgs = pw?.filebrowser ? [`--password "$(docker run --rm --entrypoint filebrowser ${app.image} hash "$PW")"`] : [];
   const ports = app.ports.map((p) => {
     const outside = app.web && p.port === app.web.port && webPort ? webPort : p.port;
     return `-p ${outside}:${p.port}${p.protocol === "udp" ? "/udp" : ""}`;
@@ -477,11 +492,21 @@ export function dockerSetup(app: CatalogApp, webPort?: number | string): string 
     "--restart unless-stopped",
     ...ports,
     ...Object.entries(app.env ?? {}).map(([k, v]) => `-e ${k}=${v}`),
+    ...pwEnv,
     ...(app.dataPath ? [`-v ${app.dataPath}:${app.dataPath}`] : []),
     ...(app.dockerArgs ? [app.dockerArgs] : []),
     app.image,
+    ...pwArgs,
   ];
-  return `curl -fsSL https://get.docker.com | sh && ${parts.join(" ")}`;
+  if (!pw) return `curl -fsSL https://get.docker.com | sh && ${parts.join(" ")}`;
+  return `curl -fsSL https://get.docker.com | sh && PW=$(cat /root/.app-password) && rm -f /root/.app-password && ${parts.join(" ")}`;
+}
+
+/** The app's own output, for the Logs panel. */
+export function logsCommand(app: CatalogApp): string {
+  if (app.kind === "oci") return `docker logs --tail 200 ${app.id} 2>&1`;
+  const dir = /cd (\/opt\/[A-Za-z0-9_-]+)/.exec(app.setup ?? "")?.[1];
+  return dir ? `cd ${dir} && docker compose logs --no-color --tail 200 2>&1` : "journalctl -n 200 --no-pager 2>&1";
 }
 
 /** Waits up to 90 seconds for the container's network before the setup downloads anything. */
@@ -494,13 +519,28 @@ export const PREPARE = `${WAIT_FOR_NETWORK} && apt-get update -qq && DEBIAN_FRON
  * What the root helper on the node may run inside each app's container, written to catalog.json at deploy time.
  * {{WEB_PORT}} is filled in by the helper with a checked number.
  */
-export function helperCatalog(): Record<string, { name: string; dataPath?: string; webPort?: number; setup: string }> {
-  const out: Record<string, { name: string; dataPath?: string; webPort?: number; setup: string }> = {};
+export interface HelperApp {
+  name: string;
+  dataPath?: string;
+  webPort?: number;
+  setup: string;
+  /** The same setup, reading a chosen password from /root/.app-password. */
+  setupWithPassword?: string;
+  passwordMin?: number;
+  logs: string;
+}
+
+export function helperCatalog(): Record<string, HelperApp> {
+  const out: Record<string, HelperApp> = {};
   for (const app of CATALOG) {
     if (app.kind === "vm-iso") continue;
     const inside = app.kind === "oci" ? dockerSetup(app, "{{WEB_PORT}}") : (app.setup ?? "");
     if (!inside) continue;
-    out[app.id] = { name: app.name, dataPath: app.dataPath, webPort: app.web?.port, setup: `${PREPARE} && ${inside}` };
+    out[app.id] = { name: app.name, dataPath: app.dataPath, webPort: app.web?.port, setup: `${PREPARE} && ${inside}`, logs: logsCommand(app) };
+    if (app.password && app.kind === "oci") {
+      out[app.id].setupWithPassword = `${PREPARE} && ${dockerSetup(app, "{{WEB_PORT}}", { password: true })}`;
+      out[app.id].passwordMin = app.password.min;
+    }
   }
   return out;
 }

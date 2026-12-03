@@ -19,6 +19,29 @@ const ok = {
   bridge: "vmbr0",
 };
 
+describe("chosen passwords", () => {
+  const h = helper as unknown as { checkPassword: (pw: unknown, app: unknown) => string | undefined };
+  it("reads the password from a file inside the container, never from the command", () => {
+    const fb = catalog.filebrowser.setupWithPassword!;
+    expect(fb).toContain("PW=$(cat /root/.app-password) && rm -f /root/.app-password");
+    expect(fb).toContain('--password "$(docker run --rm --entrypoint filebrowser docker.io/filebrowser/filebrowser:latest hash "$PW")"');
+    expect(catalog.pihole.setupWithPassword).toContain('-e FTLCONF_webserver_api_password="$PW"');
+    expect(catalog.npm.setupWithPassword).toContain('-e INITIAL_ADMIN_PASSWORD="$PW"');
+    // Without a password the setups stay plain, and apps that can't take one don't offer it.
+    expect(catalog.filebrowser.setup).not.toContain("PW");
+    expect(catalog.jellyfin.setupWithPassword).toBeUndefined();
+  });
+
+  it("checks the password before anything is created", () => {
+    expect(h.checkPassword(undefined, catalog.filebrowser)).toBeUndefined();
+    expect(h.checkPassword("", catalog.filebrowser)).toBeUndefined();
+    expect(h.checkPassword("correct horse battery", catalog.filebrowser)).toBe("correct horse battery");
+    expect(() => h.checkPassword("short", catalog.filebrowser)).toThrow(/12/);
+    expect(() => h.checkPassword("line\nbreak-password", catalog.filebrowser)).toThrow();
+    expect(() => h.checkPassword("long-enough-pw", catalog.jellyfin)).toThrow();
+  });
+});
+
 describe("root helper", () => {
   it("builds a pct create with Docker support for a valid request", () => {
     const { vmid, args } = helper.createArgs(ok, catalog, {});

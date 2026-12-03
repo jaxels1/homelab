@@ -121,6 +121,10 @@ function InstallForm({ app, onStarted }: { app: CatalogApp; onStarted: (task: st
   const [isoUrl, setIsoUrl] = useState("");
   const [err, setErr] = useState<{ m: string; h?: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const oneClick = useLive((s) => !!s.overview?.capabilities.oneClick);
+  const pw = oneClick ? app.password : undefined;
+  const [password, setPassword] = useState("");
+  const [showPw, setShowPw] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -160,6 +164,8 @@ function InstallForm({ app, onStarted }: { app: CatalogApp; onStarted: (task: st
     if (!name.trim()) return setErr({ m: "Give the app a name." });
     if (!node || !storage) return setErr({ m: "Pick a machine and where to keep its data." });
     if (isVm && !iso && !isoUrl.trim() && mode === "proxmox") return setErr({ m: "Pick an installer image, or paste a download link for one.", h: app.isoPage ? `Get it from ${app.isoPage}` : undefined });
+    if (pw && password && password.length < pw.min) return setErr({ m: `The password needs at least ${pw.min} characters.` });
+    if (pw && password && !/^[\x20-\x7e]+$/.test(password)) return setErr({ m: "Use only letters, numbers, spaces and keyboard symbols in the password." });
     const req: InstallRequest = {
       app: app.id,
       name: name.trim(),
@@ -174,6 +180,7 @@ function InstallForm({ app, onStarted }: { app: CatalogApp; onStarted: (task: st
       ip: ip.trim() || undefined,
       gateway: gw.trim() || undefined,
       share: share && !isVm ? { id: share, path: sharePath } : undefined,
+      password: pw && password ? password : undefined,
       iso: isVm ? iso || undefined : undefined,
       isoUrl: isVm && !iso ? isoUrl.trim() || undefined : undefined,
     };
@@ -273,6 +280,28 @@ function InstallForm({ app, onStarted }: { app: CatalogApp; onStarted: (task: st
             {diskTight ? `${st!.name} has ${bytes(st!.free)} free, less than the ${disk} GB disk.` : ""}
           </span>
         </p>
+      )}
+      {pw && (
+        <div className="form2">
+          <label className="fld wide">
+            <span>{pw.label}</span>
+            <input
+              type={showPw ? "text" : "password"}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete="new-password"
+              maxLength={128}
+              placeholder={`At least ${pw.min} characters`}
+              spellCheck={false}
+            />
+            <small>
+              Set for you during install and never saved by the dashboard. Leave it empty to set one in the app yourself.{" "}
+              <button type="button" className="linkbtn" onClick={() => setShowPw((v) => !v)}>
+                {showPw ? "Hide" : "Show"} password
+              </button>
+            </small>
+          </label>
+        </div>
       )}
       {app.ports.length > 0 && (
         <div className="fld">

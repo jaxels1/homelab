@@ -31,6 +31,8 @@ import { loadConfig, saveConfig, type ProxmoxConn, type ShareDef } from "../conf
 import { PveClient } from "./client";
 import * as power from "./power";
 import os from "node:os";
+import http from "node:http";
+import https from "node:https";
 
 /* ------------------------------------------------------------------ raw API shapes */
 
@@ -83,6 +85,25 @@ interface RawTask {
 interface Job {
   detail: TaskDetail;
   all: string[];
+}
+
+/** Poll an app's address until anything answers (any HTTP status counts), or give up. */
+async function waitForHttp(url: string, timeoutMs: number): Promise<boolean> {
+  const lib = url.startsWith("https:") ? https : http;
+  const end = Date.now() + timeoutMs;
+  while (Date.now() < end) {
+    const ok = await new Promise<boolean>((resolve) => {
+      const req = lib.get(url, { timeout: 4000, rejectUnauthorized: false }, (res) => {
+        res.resume();
+        resolve(true);
+      });
+      req.on("timeout", () => req.destroy());
+      req.on("error", () => resolve(false));
+    });
+    if (ok) return true;
+    await new Promise((r) => setTimeout(r, 3000));
+  }
+  return false;
 }
 
 function versionAtLeast(v: string, major: number, minor: number) {
@@ -275,7 +296,7 @@ export class RealAdapter implements Adapter {
       disks,
       tasks,
       updates,
-      capabilities: { powerProfile: canPower, wifi: false, oci: versionAtLeast(version, 9, 1), sensors: false, console: true },
+      capabilities: { powerProfile: canPower, wifi: false, oci: versionAtLeast(version, 9, 1), sensors: false, console: true, oneClick: this.helperReady() },
       profile,
       ts: Math.floor(now),
     };
@@ -397,6 +418,15 @@ export class RealAdapter implements Adapter {
   }
 
   async guestLogs(ref: GuestRef): Promise<{ lines: LogLine[]; source: string }> {
+    // Apps the helper installed: show the app's own output, which is where first passwords and errors appear.
+    if (ref.type === "lxc" && this.helperReady(ref.node)) {
+      const own = await callHelper<{ text: string }>({ op: "logs", vmid: ref.vmid }, undefined, 40000).catch(() => null);
+      if (own) {
+        const lines = own.text.split(/\r?\n/).filter((l) => l.trim()).slice(-200).map((t, i) => ({ n: i + 1, t }));
+        if (!lines.length) lines.push({ n: 1, t: "The app hasn't written anything yet." });
+        return { lines, source: "The app's own output, newest at the bottom." };
+      }
+    }
     const list = await this.client.get<RawTask[]>(`/nodes/${ref.node}/tasks`, { vmid: ref.vmid, limit: 30 });
     const lines = list.map((t, i) => {
       const d = new Date(t.starttime * 1000).toISOString();
@@ -820,13 +850,23 @@ export class RealAdapter implements Adapter {
           gateway: req.gateway || undefined,
           webPort: req.webPort,
           share: share ? { name: share.name, path: req.share!.path } : undefined,
+          password: req.password || undefined,
         },
         (l) => log(l, (p = Math.min(0.85, p + 0.004))),
       );
       const ipNow = await this.waitForIp(node, vmid, gid, log);
       const readyUrl = appUrl(app, ipNow, req.webPort);
-      if (readyUrl) await this.setLauncher(parseGuestId(gid)!, readyUrl);
-      log(readyUrl ? `Ready at ${readyUrl}` : `${app.name} is running.`, 1);
+      if (readyUrl) {
+        await this.setLauncher(parseGuestId(gid)!, readyUrl);
+        // Docker starts the app in the background; wait until it actually answers before saying it's ready.
+        log(`Waiting for ${app.name} to answer`, 0.94);
+        if (!(await waitForHttp(readyUrl, 4 * 60 * 1000))) {
+          log(`${app.name} hasn't answered yet. It may still be starting; try opening it in a minute, or check its Logs.`, 1);
+          return { guest: gid, url: readyUrl };
+        }
+      }
+      const who = app.password?.user ? ` Sign in as ${app.password.user}${req.password ? " with the password you chose" : ""}.` : "";
+      log(readyUrl ? `Ready at ${readyUrl}.${who}` : `${app.name} is running.`, 1);
       return { guest: gid, url: readyUrl };
     }
 

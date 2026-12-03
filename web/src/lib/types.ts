@@ -17,6 +17,8 @@ export interface Capabilities {
   sensors: boolean;
   /** Link to the Proxmox web console for a guest. */
   console: boolean;
+  /** Apps install with no pasted command (the root helper on the node, or the demo). Also enables chosen passwords. */
+  oneClick?: boolean;
 }
 
 export interface NodeInfo {
@@ -246,6 +248,8 @@ export interface InstallRequest {
   gateway?: string;
   onboot?: boolean;
   share?: { id: string; path: string };
+  /** A first password for apps that take one. Passed to the app once and never stored. */
+  password?: string;
   /** Virtual machine apps: an ISO already on the host (volid) or a link to download one. */
   iso?: string;
   isoUrl?: string;

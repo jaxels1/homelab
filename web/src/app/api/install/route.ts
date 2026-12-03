@@ -25,6 +25,7 @@ export const POST = route(async (req) => {
     gateway: b.gateway ? str(b.gateway, "Gateway", 40) : undefined,
     onboot: b.onboot !== false,
     share: b.share?.id ? { id: str(b.share.id, "Shared folder", 120), path: str(b.share.path, "Mount path", 200) } : undefined,
+    password: typeof b.password === "string" && b.password ? str(b.password, "Password", 128) : undefined,
     iso: b.iso ? str(b.iso, "ISO", 300) : undefined,
     isoUrl: b.isoUrl ? str(b.isoUrl, "ISO link", 1000) : undefined,
   };

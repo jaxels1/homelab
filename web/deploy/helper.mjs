@@ -95,6 +95,15 @@ export function createArgs(req, catalog, shares) {
   return { vmid, args };
 }
 
+/** A chosen password, or undefined for none. Plain printable text, no line breaks. Exported for tests. */
+export function checkPassword(pw, app) {
+  if (pw === undefined || pw === null || pw === "") return undefined;
+  need(app.setupWithPassword, "This app can't take a password during install.");
+  need(typeof pw === "string" && pw.length >= (app.passwordMin ?? 8) && pw.length <= 128, `The password needs at least ${app.passwordMin ?? 8} characters.`);
+  need(/^[\x20-\x7e]+$/.test(pw), "Use only letters, numbers, spaces and keyboard symbols.");
+  return pw;
+}
+
 // ---------- state ----------
 
 function loadState() {
@@ -172,6 +181,7 @@ const ops = {
     need(app.setup, "That app has nothing to set up in a container.");
     let webPort;
     if (req.webPort !== undefined) webPort = int(req.webPort, 1, 65535, "The web port");
+    const password = checkPassword(req.password, app);
 
     log(`Creating container ${vmid}`);
     await run("pct", args, (l) => log(`  ${l}`));
@@ -182,7 +192,18 @@ const ops = {
       log(`Starting ${req.hostname}`);
       await run("pct", ["start", String(vmid)], (l) => log(`  ${l}`));
 
-      const script = app.setup.replaceAll("{{WEB_PORT}}", String(webPort ?? app.webPort ?? 80));
+      const script = (password ? app.setupWithPassword : app.setup).replaceAll("{{WEB_PORT}}", String(webPort ?? app.webPort ?? 80));
+      if (password) {
+        // The password travels as a file the setup reads and deletes, never as part of a command line.
+        const tmp = path.join(STATE_DIR, `pw-${vmid}`);
+        writeFileSync(tmp, password, { mode: 0o600 });
+        try {
+          await run("pct", ["push", String(vmid), tmp, "/root/.app-password", "--perms", "0600"]);
+        } finally {
+          rmSync(tmp, { force: true });
+        }
+        log("Your password will be set during setup.");
+      }
       log(`Setting up ${app.name}. Installing Docker and pulling the app takes a few minutes.`);
       await run("pct", ["exec", String(vmid), "--", "bash", "-c", script], (l) => log(`  ${l}`));
     } catch (e) {
@@ -240,6 +261,16 @@ const ops = {
     need(i < 256, "That container has no free mount points left.");
     await run("pct", ["set", String(req.vmid), `-mp${i}`, `${sh.hostPath},mp=${req.path}`], log);
     return { slot: i };
+  },
+
+  /** The app's own output (docker logs), for the dashboard's Logs panel. */
+  async logs(req) {
+    const state = loadState();
+    managedOrRefuse(state, req.vmid);
+    const app = loadCatalog()[state.managed[req.vmid].appId];
+    need(app?.logs, "This app has no logs to show.");
+    const out = await run("pct", ["exec", String(req.vmid), "--", "bash", "-c", app.logs], null, { timeoutMs: 30000 });
+    return { text: out.slice(-200_000) };
   },
 
   /** Forget a container after the dashboard deleted it, so a later container with the same ID isn't trusted. */

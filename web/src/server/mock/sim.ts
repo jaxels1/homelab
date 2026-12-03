@@ -483,7 +483,7 @@ export class DemoLab implements Adapter {
         { node: "pve-home", count: 24, pve: "9.1.4" },
         { node: "pve-attic", count: 12, pve: "9.1.4" },
       ],
-      capabilities: { powerProfile: true, wifi: true, oci: true, sensors: true, console: false },
+      capabilities: { powerProfile: true, wifi: true, oci: true, sensors: true, console: false, oneClick: true },
       profile: this.profile,
       ts: this.nowSec(),
     };
