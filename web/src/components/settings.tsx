@@ -174,7 +174,7 @@ export function Settings() {
                 </span>
                 <span className="ot">
                   <b>Demo lab</b>
-                  <small>Two simulated nodes and ten machines. Nothing real is touched.</small>
+                  <small>Two simulated servers and a dozen machines. Nothing real is touched.</small>
                 </span>
               </button>
               <button type="button" className="opt" role="radio" aria-checked={pick === "proxmox"} onClick={() => setPick("proxmox")}>
@@ -229,7 +229,7 @@ export function Settings() {
             <header>
               <h2 id="about-h">About</h2>
               <p>
-                {BRAND.name} is an independent dashboard {BRAND.descriptor}. It talks to the Proxmox API from its own server, so your token never reaches the browser. Proxmox is a registered trademark of Proxmox Server Solutions GmbH; this project
+                {BRAND.name} is an independent dashboard {BRAND.descriptor}. It talks to Proxmox from its own server, so your Proxmox sign-in never reaches the browser. Proxmox is a registered trademark of Proxmox Server Solutions GmbH; this project
                 isn&apos;t affiliated with it.
               </p>
             </header>

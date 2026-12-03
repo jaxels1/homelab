@@ -323,7 +323,7 @@ export function Onboarding({ status: initial }: { status: Status }) {
                       </span>
                       <span className="ot">
                         <b>Try the demo lab</b>
-                        <small>Two simulated nodes with apps, failing disks and backups. Nothing real is touched.</small>
+                        <small>Two simulated servers with apps, a failing disk and backups. Nothing real is touched.</small>
                       </span>
                       <span className="tick">
                         <Check size={16} />

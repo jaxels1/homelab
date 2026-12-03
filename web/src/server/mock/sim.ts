@@ -453,13 +453,13 @@ export class DemoLab implements Adapter {
 
   // A newer dashboard and a newer Jellyfin image, so the Updates button has something to show.
   private updateItems: UpdateItem[] = [
-    { id: "dashboard", kind: "dashboard", name: "Dashboard", detail: "v0.5.1 to v0.6.0", notes: "- Back up a machine with one button, or every night\n- Plainer words across the dashboard\n- Store app logos on the Machines page" },
+    { id: "dashboard", kind: "dashboard", name: "Dashboard", detail: "v0.6.1 to v0.6.2", notes: "- Bring back a removed app from its backups\n- Restore a machine from its backups\n- New apps never reuse the ID of a removed one" },
     { id: "pve-home/lxc/104", kind: "app", name: "Jellyfin", detail: "New version of Jellyfin" },
   ];
   private updatesCheckedAt = Date.now();
 
   async updates(): Promise<UpdatesView> {
-    return { items: this.updateItems, checkedAt: this.updatesCheckedAt, checking: false, current: "v0.5.1" };
+    return { items: this.updateItems, checkedAt: this.updatesCheckedAt, checking: false, current: "v0.6.1" };
   }
 
   async checkUpdates(): Promise<UpdatesView> {
