@@ -13,6 +13,7 @@ describe("task wording", () => {
     expect(explainFailure("job errors: nas-backup: unable to write to tank: I/O error on sdb")).toMatch(/disk couldn't be written/);
     expect(explainFailure("mkdir /var/lib/x: No space left on device")).toMatch(/ran out of space/);
     expect(explainFailure("got timeout")).toMatch(/too long/);
+    expect(explainFailure("can't acquire lock '/var/run/vzdump.lock' - got timeout")).toMatch(/Another backup/);
     expect(explainFailure("can't lock file '/var/lock/qemu-server/lock-100.conf' - got timeout")).toMatch(/too long/);
     expect(explainFailure("CT 101 is locked (backup)")).toMatch(/Something else/);
     expect(explainFailure("unexpected status")).toBeUndefined();

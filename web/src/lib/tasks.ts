@@ -63,6 +63,9 @@ export function explainFailure(exit: string | undefined): string | undefined {
   if (/i\/o error|input\/output error|read-only file system/.test(e)) return "A disk couldn't be written to. It may be failing: check Storage.";
   if (/no space left|not enough space|out of space|quota exceeded|disk full/.test(e)) return "A disk ran out of space. Free some up or pick a different place to keep it.";
   if (/out of memory|cannot allocate memory|oom/.test(e)) return "The server ran out of memory. Stop another machine or pick a smaller size.";
+  // vzdump allows one backup at a time per node; a second waits for the lock and gives up.
+  if (/vzdump\.lock/.test(e)) return "Another backup was already running. Try again once it's done.";
+  if (/backup limit exceeded|max-protected-backups|protected backups/.test(e)) return "There are already as many kept backups as this storage allows. Remove an old one in Proxmox, then try again.";
   if (/timeout|timed out|got timeout/.test(e)) return "It took too long and gave up. Try again; if it keeps happening, restart the machine.";
   if (/permission|not allowed|403|forbidden/.test(e)) return "The dashboard isn't allowed to do that on this server.";
   if (/could not resolve|name resolution|network is unreachable|connection refused|unable to connect|no route to host/.test(e)) return "Couldn't reach the internet or the other machine. Check the network, then try again.";
