@@ -706,3 +706,7 @@ html[data-mode="light"] .w, html[data-mode="light"] .card { box-shadow: inset 0 
 .whatsnew b { font-weight: 500; }
 .whatsnew ul { margin: 0; padding-left: 18px; color: var(--mute); font-size: 12.5px; line-height: 1.5; display: flex; flex-direction: column; gap: 2px; }
 .whatsnew .linkbtn { align-self: flex-start; font-size: 12.5px; }
+
+.skipwarn > div { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.skipwarn p { margin: 0; line-height: 1.5; max-width: 62ch; }
+.skipwarn .acts-row { margin-top: 4px; }

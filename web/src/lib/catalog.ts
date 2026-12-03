@@ -151,7 +151,7 @@ export const CATALOG: CatalogApp[] = [
     web: { port: 80, scheme: "http" },
     resources: { light: r(1, 256, 2), standard: r(1, 512, 4), heavy: r(2, 1024, 8) },
     dataPath: "/srv",
-    note: "Sign in as admin. Pick a password below, or leave it empty and copy the random one from Logs after install.",
+    note: "Sign in as admin with the password you pick below. If you skip it, File Browser makes a random one, shown in its Logs after install.",
     password: { label: "Password for admin", user: "admin", min: 12, filebrowser: true },
     website: "https://filebrowser.org",
     featured: true,

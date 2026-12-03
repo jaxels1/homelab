@@ -125,6 +125,8 @@ function InstallForm({ app, onStarted }: { app: CatalogApp; onStarted: (task: st
   const pw = oneClick ? app.password : undefined;
   const [password, setPassword] = useState("");
   const [showPw, setShowPw] = useState(false);
+  // A password is required unless the person skips it and confirms the warning.
+  const [pwSkip, setPwSkip] = useState<"no" | "asking" | "yes">("no");
 
   useEffect(() => {
     let live = true;
@@ -164,8 +166,10 @@ function InstallForm({ app, onStarted }: { app: CatalogApp; onStarted: (task: st
     if (!name.trim()) return setErr({ m: "Give the app a name." });
     if (!node || !storage) return setErr({ m: "Pick a machine and where to keep its data." });
     if (isVm && !iso && !isoUrl.trim() && mode === "proxmox") return setErr({ m: "Pick an installer image, or paste a download link for one.", h: app.isoPage ? `Get it from ${app.isoPage}` : undefined });
-    if (pw && password && password.length < pw.min) return setErr({ m: `The password needs at least ${pw.min} characters.` });
-    if (pw && password && !/^[\x20-\x7e]+$/.test(password)) return setErr({ m: "Use only letters, numbers, spaces and keyboard symbols in the password." });
+    const usePw = pw && pwSkip !== "yes";
+    if (usePw && !password) return setErr({ m: `Set a password for ${app.name}, or skip it.` });
+    if (usePw && password.length < pw.min) return setErr({ m: `The password needs at least ${pw.min} characters.` });
+    if (usePw && !/^[\x20-\x7e]+$/.test(password)) return setErr({ m: "Use only letters, numbers, spaces and keyboard symbols in the password." });
     const req: InstallRequest = {
       app: app.id,
       name: name.trim(),
@@ -180,7 +184,7 @@ function InstallForm({ app, onStarted }: { app: CatalogApp; onStarted: (task: st
       ip: ip.trim() || undefined,
       gateway: gw.trim() || undefined,
       share: share && !isVm ? { id: share, path: sharePath } : undefined,
-      password: pw && password ? password : undefined,
+      password: usePw ? password : undefined,
       iso: isVm ? iso || undefined : undefined,
       isoUrl: isVm && !iso ? isoUrl.trim() || undefined : undefined,
     };
@@ -281,26 +285,79 @@ function InstallForm({ app, onStarted }: { app: CatalogApp; onStarted: (task: st
           </span>
         </p>
       )}
-      {pw && (
+      {pw && pwSkip === "yes" && (
+        <p className="note warn">
+          <CircleAlert size={15} />
+          <span>
+            No password. {app.name} will start with its default sign-in until you change it inside the app.{" "}
+            <button type="button" className="linkbtn" onClick={() => setPwSkip("no")}>
+              Set a password
+            </button>
+          </span>
+        </p>
+      )}
+      {pw && pwSkip !== "yes" && (
         <div className="form2">
           <label className="fld wide">
             <span>{pw.label}</span>
             <input
               type={showPw ? "text" : "password"}
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              onChange={(e) => {
+                setPassword(e.target.value);
+                if (pwSkip === "asking") setPwSkip("no");
+              }}
               autoComplete="new-password"
               maxLength={128}
               placeholder={`At least ${pw.min} characters`}
               spellCheck={false}
+              required
+              minLength={pw.min}
+              aria-describedby="pw-help"
             />
-            <small>
-              Set for you during install and never saved by the dashboard. Leave it empty to set one in the app yourself.{" "}
+            <small id="pw-help">
+              Set for you during install and never saved by the dashboard.{" "}
               <button type="button" className="linkbtn" onClick={() => setShowPw((v) => !v)}>
                 {showPw ? "Hide" : "Show"} password
               </button>
+              {pwSkip === "no" && (
+                <>
+                  {" or "}
+                  <button type="button" className="linkbtn" onClick={() => setPwSkip("asking")}>
+                    skip
+                  </button>
+                </>
+              )}
             </small>
           </label>
+          {pwSkip === "asking" && (
+            <div className="note warn wide skipwarn" role="alertdialog" aria-labelledby="skip-h" aria-describedby="skip-d">
+              <CircleAlert size={15} />
+              <div>
+                <b id="skip-h">Skip the password? Not recommended.</b>
+                <p id="skip-d">
+                  {app.name} would start with its factory sign-in, and for many apps that&apos;s a default anyone can look up online. Anything on your network, a guest&apos;s phone or a hacked smart plug
+                  included, could get in, change its settings or see what it keeps. You&apos;d have to set a password inside {app.name} yourself, and soon.
+                </p>
+                <div className="acts-row">
+                  <button type="button" className="btn pri sm" onClick={() => setPwSkip("no")} autoFocus>
+                    Set a password
+                  </button>
+                  <button
+                    type="button"
+                    className="btn ghost sm"
+                    onClick={() => {
+                      setPwSkip("yes");
+                      setPassword("");
+                      setErr(null);
+                    }}
+                  >
+                    Skip anyway
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
       {app.ports.length > 0 && (
@@ -441,6 +498,7 @@ function InstallForm({ app, onStarted }: { app: CatalogApp; onStarted: (task: st
 
 function AppSheet({ app, onClose }: { app: CatalogApp | null; onClose: () => void }) {
   const [task, setTask] = useState<string | null>(null);
+  const oneClick = useLive((s) => !!s.overview?.capabilities.oneClick);
   const [last, setLast] = useState(app);
   if (app && app !== last) {
     setLast(app);
@@ -473,7 +531,7 @@ function AppSheet({ app, onClose }: { app: CatalogApp | null; onClose: () => voi
             {a.kind !== "vm-iso" && (
               <p className="note">
                 <Info size={15} />
-                <span>Runs in a small Debian container with Docker inside. The first start takes a few minutes while Docker installs.</span>
+                <span>Runs in a small Debian container with Docker inside. {oneClick ? "Docker comes ready, so most of the wait is downloading the app." : "The first start takes a few minutes while Docker installs."}</span>
               </p>
             )}
             <InstallForm key={a.id} app={a} onStarted={setTask} />
