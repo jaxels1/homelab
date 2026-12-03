@@ -168,18 +168,19 @@ Description=Root helper for the home dashboard
 After=pve-cluster.service
 
 [Service]
+# Plain root (user and group): Proxmox's cluster filesystem only answers pct/pvesh from root:root.
 User=root
-Group=$NAME
+Group=root
+Environment=HELPER_GID=$(getent group "$NAME" | cut -d: -f3)
 ExecStart=$NODE_BIN $APP_DIR/helper.mjs
 WorkingDirectory=$APP_DIR
+# The folder is open to traverse; the socket inside is root:$NAME 0660.
 RuntimeDirectory=$NAME-helper
-RuntimeDirectoryMode=0750
+RuntimeDirectoryMode=0755
 StateDirectory=$NAME-helper
 StateDirectoryMode=0700
-UMask=0077
 Restart=always
 RestartSec=3
-PrivateTmp=yes
 
 [Install]
 WantedBy=multi-user.target

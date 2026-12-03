@@ -783,7 +783,8 @@ export class RealAdapter implements Adapter {
     {
       const apl = await c.get<{ template: string; package?: string; os?: string }[]>(`/nodes/${node}/aplinfo`);
       const debian = apl
-        .filter((a) => /^debian-1[2-9]-standard_/.test(a.template))
+        // Proxmox lists arm64 templates too; a PC-style CPU needs amd64.
+        .filter((a) => /^debian-1[2-9]-standard_.*_amd64\./.test(a.template))
         .sort((a, b) => b.template.localeCompare(a.template, undefined, { numeric: true }))[0];
       if (!debian) throw new HttpError(502, "Couldn't find a Debian template in the Proxmox template list. Run “pveam update” on the host.");
       const have = await c.get<{ volid: string }[]>(`/nodes/${node}/storage/${tmplStore}/content`, { content: "vztmpl" });
