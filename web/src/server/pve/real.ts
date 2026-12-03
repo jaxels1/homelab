@@ -759,10 +759,17 @@ export class RealAdapter implements Adapter {
   }
 
   async guestAction(ref: GuestRef, action: GuestAction): Promise<{ task: string }> {
-    // A shutdown in progress holds the machine's lock, so a force stop must call it off (Proxmox 8.1 and later).
-    const body = action === "stop" && versionAtLeast(await this.pveVersion(), 8, 1) ? { "overrule-shutdown": 1 } : undefined;
-    const upid = await this.client.post<string>(`/nodes/${ref.node}/${ref.type}/${ref.vmid}/status/${action}`, body);
-    return { task: upid };
+    const path = `/nodes/${ref.node}/${ref.type}/${ref.vmid}/status/${action}`;
+    // A shutdown in progress holds the machine's lock, so a force stop calls it off (Proxmox 8.2 and later).
+    // Proxmox refuses that for machines under HA, so those get a plain stop.
+    if (action === "stop" && versionAtLeast(await this.pveVersion(), 8, 2)) {
+      try {
+        return { task: await this.client.post<string>(path, { "overrule-shutdown": 1 }) };
+      } catch (e) {
+        if (!/overrule|\bHA\b|ha-manager/i.test(e instanceof Error ? e.message : String(e))) throw e;
+      }
+    }
+    return { task: await this.client.post<string>(path) };
   }
 
   async setResources(ref: GuestRef, cores: number, memoryMB: number): Promise<{ needsRestart: boolean }> {
