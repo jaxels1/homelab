@@ -28,6 +28,10 @@ writeFileSync(get, readFileSync(path.join(web, "deploy", "get.sh"), "utf8").repl
 const git = (...a) => execFileSync("git", a, { cwd: web, encoding: "utf8" }).trim();
 let since = "";
 try {
+  // gh makes release tags on GitHub, so fetch them before asking for the previous one.
+  git("fetch", "--tags", "--quiet");
+} catch {}
+try {
   since = git("describe", "--tags", "--abbrev=0");
 } catch {}
 const changes = git("log", "--no-merges", "--format=- %s", since ? `${since}..HEAD` : "-20");
