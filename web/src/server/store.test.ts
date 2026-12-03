@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { casaosHelperApp, CASAOS_RAW, helperCatalog } from "@/lib/catalog";
-import { fromCompose, plain, storeId } from "./store/casaos";
+import { fromCompose, plain, storeId, storeSizes } from "./store/casaos";
 
 const COMPOSE = `
 name: upload-assistant
@@ -60,6 +60,18 @@ describe("CasaOS store apps", () => {
     expect(fromCompose("ArmOnly", COMPOSE.replace("[amd64, arm64]", "[arm64]"))).toBeNull();
     expect(fromCompose("Broken", "services: [")).toBeNull();
     expect(fromCompose("Empty", "x-casaos: {}")).toBeNull();
+  });
+
+  it("sizes store apps by what they do", () => {
+    expect(storeSizes("developer", 1).standard).toEqual({ cores: 1, memoryMB: 1024, diskGB: 8 });
+    expect(storeSizes("ai", 1).standard.memoryMB).toBe(4096);
+    expect(storeSizes("home", 3).standard.memoryMB).toBe(2048);
+    expect(fromCompose("UploadAssistant", COMPOSE)!.resources.standard.memoryMB).toBe(4096);
+  });
+
+  it("skips a markdown heading at the top of a description", () => {
+    const md = COMPOSE.replace("First paragraph about it.", "## **About**\n      Real first line.");
+    expect(fromCompose("UploadAssistant", md)!.description).toBe("Real first line.");
   });
 
   it("shows store tips as plain words, not markdown", () => {

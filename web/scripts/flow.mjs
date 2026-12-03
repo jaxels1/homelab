@@ -76,6 +76,19 @@ await step("command palette finds an app to install", async () => {
   await page.waitForURL(/app=vaultwarden/);
 });
 
+await step("search finds a CasaOS store app and installs it", async () => {
+  await page.goto(base + "/", { waitUntil: "networkidle" });
+  await page.getByRole("button", { name: /^Search/ }).click();
+  await page.getByRole("combobox").fill("adminer");
+  await page.getByRole("option", { name: /Install Adminer/ }).click({ timeout: 20000 });
+  await page.waitForURL(/app=casaos-adminer/);
+  const sheet = page.getByRole("dialog", { name: /Adminer/ });
+  await sheet.getByRole("button", { name: /^Install Adminer/ }).click({ timeout: 20000 });
+  await sheet.getByRole("link", { name: /^Open/ }).waitFor({ timeout: 45000 });
+  await page.goto(base + "/machines", { waitUntil: "networkidle" });
+  await page.locator('.glyph.pic img[src*="Adminer"]').first().waitFor({ timeout: 10000 });
+});
+
 await browser.close();
 console.log(problems.length ? `\n${problems.length} problem(s):\n${problems.join("\n")}` : "\nAll flows passed with no console errors.");
 process.exit(problems.length ? 1 : 0);

@@ -677,6 +677,8 @@ dialog.palette::backdrop { background: rgba(var(--sh), 0.45); }
   .tiers { grid-template-columns: minmax(0, 1fr); }
   .diskrow { grid-template-columns: auto minmax(0, 1fr) auto; }
   .diskrow .hide-s { display: none; }
+  .sharerow { grid-template-columns: auto minmax(0, 1fr); align-items: start; }
+  .sharerow > .btn { grid-column: 2; justify-self: start; }
   .feature { grid-template-columns: minmax(0, 1fr); }
   .feat-side { align-items: stretch; }
   .section > header { flex-direction: column; align-items: flex-start; gap: 4px; }

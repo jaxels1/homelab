@@ -845,6 +845,19 @@ export function AppStore() {
         )}
       </div>
       <AppSheet app={open} onClose={() => setOpen(null)} />
+      {/* A link to a store app can arrive before the store list does: say so instead of showing nothing. */}
+      <Sheet open={!open && !!openId?.startsWith("casaos-") && (store.loading || !!store.error)} onClose={() => setOpen(null)} wide title="CasaOS app store" sub="Getting this app's details">
+        {store.error ? (
+          <p className="note warn">
+            <CircleAlert size={15} />
+            <span>Couldn&apos;t load the CasaOS app store: {store.error}</span>
+          </p>
+        ) : (
+          <p className="muted" style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            <Spinner /> Loading the app store
+          </p>
+        )}
+      </Sheet>
     </div>
   );
 }

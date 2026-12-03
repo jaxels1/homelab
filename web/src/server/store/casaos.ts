@@ -67,6 +67,18 @@ const portOf = (v: unknown) => {
   return Number.isInteger(n) && n > 0 && n < 65536 ? n : undefined;
 };
 
+const r = (cores: number, memoryMB: number, diskGB: number) => ({ cores, memoryMB, diskGB });
+
+/**
+ * Starting sizes for a store app. Most are small web tools; AI apps load models, media apps transcode,
+ * and apps that bring their own database (several services) need room for it. Exported for tests.
+ */
+export function storeSizes(category: string, services: number): CatalogApp["resources"] {
+  if (category === "ai") return { light: r(2, 2048, 16), standard: r(4, 4096, 32), heavy: r(8, 8192, 64) };
+  if (category === "media" || services > 2) return { light: r(1, 1024, 8), standard: r(2, 2048, 16), heavy: r(4, 4096, 32) };
+  return { light: r(1, 512, 8), standard: r(1, 1024, 8), heavy: r(2, 2048, 16) };
+}
+
 /**
  * One store app as a catalog entry, or null when it can't run here (not for PC-style CPUs, or no services).
  * Exported for tests.
@@ -98,14 +110,20 @@ export function fromCompose(key: string, text: string): CatalogApp | null {
   const title = en(x.title as Text) || key;
   const tips = en(((x.tips ?? {}) as Record<string, Text>).before_install);
   const icon = typeof x.icon === "string" && /^https:\/\//.test(x.icon) ? x.icon : undefined;
-  const r = (cores: number, memoryMB: number, diskGB: number) => ({ cores, memoryMB, diskGB });
+  const category = CATEGORY[String(x.category ?? "").toLowerCase()] ?? "home";
+  // The first real paragraph of the description, without markdown headings or marks.
+  const description = en(x.description as Text)
+    .split(/\n\s*\n/)
+    .map((p) => (/^\s*#/.test(p) ? p.replace(/^\s*#+[^\n]*\n?/, "") : p))
+    .map(plain)
+    .find((p) => p.length > 0);
 
   return {
     id: storeId(key),
     name: title,
-    tagline: en(x.tagline as Text) || "From the CasaOS app store",
-    description: en(x.description as Text).split(/\n\s*\n/)[0]?.replace(/\s+/g, " ").slice(0, 600) || title,
-    category: CATEGORY[String(x.category ?? "").toLowerCase()] ?? "home",
+    tagline: plain(en(x.tagline as Text)) || "From the CasaOS app store",
+    description: description?.slice(0, 600) || title,
+    category,
     icon: "box",
     iconUrl: icon,
     kind: "compose",
@@ -113,7 +131,7 @@ export function fromCompose(key: string, text: string): CatalogApp | null {
     storeKey: key,
     ports,
     web: webPort ? { port: webPort, scheme, path: index } : undefined,
-    resources: { light: r(1, 1024, 8), standard: r(2, 2048, 16), heavy: r(4, 4096, 32) },
+    resources: storeSizes(category, Object.keys(services).length),
     note: tips ? plain(tips).slice(0, 500) || undefined : undefined,
     website: typeof x.website === "string" && /^https?:\/\//.test(x.website) ? x.website : `https://github.com/${STORE_REPO}/tree/main/Apps/${key}`,
   };

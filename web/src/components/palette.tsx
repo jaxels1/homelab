@@ -6,7 +6,9 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Glyph, GuestGlyph } from "@/client/icons";
 import { NO_GUESTS, guestKind, useLive } from "@/client/store";
-import { CATALOG } from "@/lib/catalog";
+import { api } from "@/client/api";
+import { CATALOG, type CatalogApp } from "@/lib/catalog";
+import { matchWords } from "@/lib/search";
 
 const PAGES = [
   { href: "/", label: "Home", icon: House },
@@ -26,6 +28,16 @@ export function Palette() {
   const router = useRouter();
   const ref = useRef<HTMLDialogElement>(null);
   const [q, setQ] = useState("");
+  // CasaOS store apps, fetched the first time the palette opens; shown once a search is typed.
+  const [store, setStore] = useState<CatalogApp[] | null>(null);
+  useEffect(() => {
+    if (!open || store) return;
+    const plain = (n: string) => n.toLowerCase().replace(/[^a-z0-9]/g, "");
+    const builtIn = new Set(CATALOG.map((a) => plain(a.name)));
+    api<{ apps: CatalogApp[] }>("/api/store")
+      .then((r) => setStore(r.apps.filter((a) => !builtIn.has(plain(a.name)))))
+      .catch(() => setStore([]));
+  }, [open, store]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -67,7 +79,7 @@ export function Palette() {
       }}
     >
       {open && (
-        <Command label="Search apps, machines and settings" loop>
+        <Command label="Search apps, machines and settings" loop filter={matchWords}>
           <div className="pin">
             <Search size={16} />
             <Command.Input value={q} onValueChange={setQ} placeholder="Search apps, machines or settings" autoFocus />
@@ -124,6 +136,17 @@ export function Palette() {
                   <small>{a.kind === "vm-iso" ? "Virtual machine" : "Container"}</small>
                 </Command.Item>
               ))}
+              {q.trim().length >= 2 &&
+                store?.map((a) => (
+                  <Command.Item key={a.id} value={`install ${a.name} ${a.tagline}`} onSelect={() => run(() => router.push(`/apps?app=${a.id}`))}>
+                    <span className="glyph pic" aria-hidden="true">
+                      {/* eslint-disable-next-line @next/next/no-img-element -- a logo from the CasaOS store */}
+                      {a.iconUrl ? <img src={a.iconUrl} alt="" loading="lazy" referrerPolicy="no-referrer" /> : null}
+                    </span>
+                    Install {a.name}
+                    <small>CasaOS store</small>
+                  </Command.Item>
+                ))}
             </Command.Group>
             <Command.Group heading="Actions">
               <Command.Item value="customize home edit widgets layout" onSelect={() => run(() => router.push("/?edit=1"))}>
