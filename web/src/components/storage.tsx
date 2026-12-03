@@ -10,7 +10,8 @@ import { Metal } from "./chrome";
 import { CopyBox, Meter, Modal, Spinner } from "./ui";
 
 function CreateShare({ open, onClose, view, onDone }: { open: boolean; onClose: () => void; view: StorageView; onDone: (s: Share) => void }) {
-  const pools = view.pools.filter((p) => p.active && !p.shared);
+  // Only storage that holds files can hold a folder: ZFS, plain directories and btrfs. LVM is block storage.
+  const pools = view.pools.filter((p) => p.active && !p.shared && ["zfspool", "dir", "btrfs"].includes(p.type));
   const [name, setName] = useState("");
   const [pool, setPool] = useState(() => {
     const ok = pools.filter((p) => !p.atRisk).sort((a, b) => b.total - b.used - (a.total - a.used));
@@ -74,6 +75,7 @@ function CreateShare({ open, onClose, view, onDone }: { open: boolean; onClose: 
             ))}
           </select>
         </label>
+        {!pools.length && <p className="sub">None of this server&apos;s storage can hold folders. Shared folders need a ZFS pool or a directory storage, which you can add in Proxmox under Datacenter, then Storage.</p>}
         {err?.h && <p className="sub">{err.h}</p>}
       </form>
     </Modal>

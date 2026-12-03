@@ -882,6 +882,7 @@ export class DemoLab implements Adapter {
     if (this.shares.some((s) => s.name === name && s.node === node)) throw conflict(`There's already a shared folder called ${name}.`);
     const p = this.pools.find((x) => x.node === node && x.name === pool);
     if (!p) throw badRequest(`There's no pool called ${pool} on ${node}.`);
+    if (!["zfspool", "dir", "btrfs"].includes(p.type)) throw badRequest(`${pool} is block storage (${p.type}), so it can't hold a shared folder. Pick a ZFS pool or a directory storage.`);
     const base = p.type === "zfspool" ? `/${p.name}` : p.name === "local" ? "/var/lib/vz/shares" : `/mnt/${p.name}`;
     const share: Share = { id: `${node}-${name}`, name, node, hostPath: `${base}/${name}`, pool, used: 0, mounts: [] };
     this.shares.push(share);

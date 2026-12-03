@@ -80,6 +80,7 @@ describe("demo lab", () => {
     const share = await lab.createShare("music", "tank", "pve-home");
     expect(share.hostPath).toBe("/tank/music");
     await expect(lab.createShare("Bad Name", "tank", "pve-home")).rejects.toThrow(/lowercase/);
+    await expect(lab.createShare("films", "local-lvm", "pve-home")).rejects.toThrow(/block storage/);
     await expect(lab.attachShare(share.id, { node: "pve-home", type: "qemu", vmid: 100 }, "/music")).rejects.toThrow(/containers/);
     const r = await lab.attachShare(share.id, { node: "pve-home", type: "lxc", vmid: 104 }, "/music");
     expect(r.needsRestart).toBe(true);

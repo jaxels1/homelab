@@ -96,6 +96,15 @@ await step("a link opens a machine, and nightly backups switch on", async () => 
   await page.keyboard.press("Escape");
 });
 
+await step("make a shared folder with the suggested storage", async () => {
+  await page.goto(base + "/storage", { waitUntil: "networkidle" });
+  await page.getByRole("button", { name: "New shared folder" }).click();
+  const dlg = page.getByRole("dialog", { name: /New shared folder/ });
+  await dlg.getByRole("textbox", { name: "Name" }).fill("films");
+  await dlg.getByRole("button", { name: "Create folder" }).click();
+  await page.getByText(/\/films on /).first().waitFor({ timeout: 10000 });
+});
+
 await step("search finds a CasaOS store app and installs it", async () => {
   await page.goto(base + "/", { waitUntil: "networkidle" });
   await page.getByRole("button", { name: /^Search/ }).click();
