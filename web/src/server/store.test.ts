@@ -1,0 +1,105 @@
+import { describe, expect, it } from "vitest";
+import { casaosHelperApp, CASAOS_RAW, helperCatalog } from "@/lib/catalog";
+import { fromCompose, plain, storeId } from "./store/casaos";
+
+const COMPOSE = `
+name: upload-assistant
+services:
+  upload-assistant:
+    image: ghcr.io/example/app:v4.9
+    ports:
+      - target: 5000
+        published: "5000"
+        protocol: tcp
+      - "6881:6881/udp"
+x-casaos:
+  main: upload-assistant
+  index: /
+  port_map: "5000"
+  scheme: http
+  architectures: [amd64, arm64]
+  category: AI
+  icon: https://cdn.jsdelivr.net/gh/IceWhaleTech/CasaOS-AppStore@main/Apps/UploadAssistant/icon.png
+  title:
+    en_US: Upload Assistant
+  tagline:
+    en_US: Prepare and upload releases
+  description:
+    en_US: |
+      First paragraph about it.
+
+      Second paragraph.
+  tips:
+    before_install:
+      en_us: |
+        Open the app log and copy the one-time setup code.
+`;
+
+describe("CasaOS store apps", () => {
+  it("turns a store compose file into an app the dashboard can show and install", () => {
+    const a = fromCompose("UploadAssistant", COMPOSE)!;
+    expect(a).toMatchObject({
+      id: "casaos-uploadassistant",
+      name: "Upload Assistant",
+      tagline: "Prepare and upload releases",
+      description: "First paragraph about it.",
+      category: "ai",
+      kind: "compose",
+      source: "casaos",
+      storeKey: "UploadAssistant",
+      web: { port: 5000, scheme: "http" },
+      note: "Open the app log and copy the one-time setup code.",
+    });
+    expect(a.ports).toEqual([
+      { port: 5000, protocol: "tcp", label: "App" },
+      { port: 6881, protocol: "udp", label: "App" },
+    ]);
+  });
+
+  it("skips apps that don't run on a PC-style CPU, and files that aren't compose", () => {
+    expect(fromCompose("ArmOnly", COMPOSE.replace("[amd64, arm64]", "[arm64]"))).toBeNull();
+    expect(fromCompose("Broken", "services: [")).toBeNull();
+    expect(fromCompose("Empty", "x-casaos: {}")).toBeNull();
+  });
+
+  it("shows store tips as plain words, not markdown", () => {
+    expect(plain("**Usage Tips** See the [official docs](https://x.y/z) for more.\n\n- one\n- two")).toBe(
+      "Usage Tips See the official docs for more. one two",
+    );
+  });
+
+  it("gives store apps ids that fit Proxmox tags and the helper", () => {
+    expect(storeId("Calibre-web")).toBe("casaos-calibre-web");
+    expect(storeId("Some.App_2")).toBe("casaos-some-app-2");
+  });
+
+  it("only ever downloads compose files from the CasaOS store", () => {
+    const tpl = casaosHelperApp();
+    expect(tpl.setup).toContain(`${CASAOS_RAW}/{{STORE_KEY}}/docker-compose.yml`);
+    expect(CASAOS_RAW).toBe("https://raw.githubusercontent.com/IceWhaleTech/CasaOS-AppStore/main/Apps");
+    expect(helperCatalog().__casaos).toEqual(tpl);
+  });
+});
+
+describe("the helper and store apps", async () => {
+  const { appFor } = (await import("../../deploy/helper.mjs")) as {
+    appFor: (c: Record<string, { setup: string; name: string }>, id: string, key?: string) => { setup: string; name: string } | undefined;
+  };
+  const catalog = helperCatalog() as unknown as Record<string, { setup: string; name: string }>;
+
+  it("fills in the store app's checked name", () => {
+    const a = appFor(catalog, "casaos-calibre-web", "Calibre-web")!;
+    expect(a.name).toBe("Calibre-web");
+    expect(a.setup).toContain(`${CASAOS_RAW}/Calibre-web/docker-compose.yml`);
+    expect(a.setup).toContain("AppID=casaos-calibre-web");
+    expect(a.setup).not.toContain("{{");
+  });
+
+  it("refuses names that could change the command or don't match the app", () => {
+    expect(() => appFor(catalog, "casaos-x", "x; rm -rf /")).toThrow();
+    expect(() => appFor(catalog, "casaos-x", "../../evil")).toThrow();
+    expect(() => appFor(catalog, "casaos-calibre-web", "Jellyfin")).toThrow();
+    expect(appFor(catalog, "__casaos", "Jellyfin")).toBeUndefined();
+    expect(appFor(catalog, "jellyfin")?.name).toBe("Jellyfin");
+  });
+});

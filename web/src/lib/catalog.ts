@@ -5,7 +5,7 @@
  * - `vm-iso`: a virtual machine booted from the vendor's installer ISO.
  */
 
-export type Category = "gaming" | "nas" | "media" | "network" | "home" | "desktop";
+export type Category = "gaming" | "nas" | "media" | "network" | "home" | "desktop" | "ai" | "developer";
 export type InstallKind = "oci" | "compose" | "vm-iso";
 export type Tier = "light" | "standard" | "heavy";
 
@@ -62,6 +62,12 @@ export interface CatalogApp {
   note?: string;
   website: string;
   featured?: boolean;
+  /** Apps listed from the CasaOS app store rather than built in. */
+  source?: "casaos";
+  /** The app's folder name in the CasaOS store. */
+  storeKey?: string;
+  /** A picture for store apps, which don't use the built-in icons. */
+  iconUrl?: string;
 }
 
 export const CATEGORIES: { id: Category; name: string }[] = [
@@ -71,6 +77,8 @@ export const CATEGORIES: { id: Category; name: string }[] = [
   { id: "home", name: "Productivity & Smart Home" },
   { id: "gaming", name: "Gaming" },
   { id: "desktop", name: "Desktop computers" },
+  { id: "ai", name: "AI" },
+  { id: "developer", name: "Developer tools" },
 ];
 
 const r = (cores: number, memoryMB: number, diskGB: number): Resources => ({ cores, memoryMB, diskGB });
@@ -681,8 +689,38 @@ export interface HelperApp {
   update?: string;
 }
 
+/** Where store apps' compose files come from. The helper only ever fetches from here. */
+export const CASAOS_RAW = "https://raw.githubusercontent.com/IceWhaleTech/CasaOS-AppStore/main/Apps";
+
+/**
+ * The helper's recipe for any CasaOS store app: fetch its compose file from the store into /opt/app, give it the
+ * variables CasaOS apps expect, and start it. {{STORE_KEY}} and {{APP_ID}} are filled in by the helper with checked
+ * values. Exported for tests.
+ */
+export function casaosHelperApp(): HelperApp {
+  const dir = "/opt/app";
+  const setup = [
+    INSTALL_DOCKER,
+    `mkdir -p ${dir}`,
+    `cd ${dir}`,
+    `curl -fsSL -o docker-compose.yml ${CASAOS_RAW}/{{STORE_KEY}}/docker-compose.yml`,
+    "echo PUID=1000 > .env",
+    "echo PGID=1000 >> .env",
+    "echo TZ=$(cat /etc/timezone 2>/dev/null || echo UTC) >> .env",
+    "echo AppID={{APP_ID}} >> .env",
+    "docker compose up -d",
+  ].join(" && ");
+  return {
+    name: "{{STORE_KEY}}",
+    setup: `${PREPARE} && ${setup}`,
+    logs: `cd ${dir} && docker compose logs --no-color --tail 200 2>&1`,
+    check: `cd ${dir} && docker compose pull -q >/dev/null 2>&1; for c in $(docker compose ps -q); do i=$(docker inspect -f '{{.Config.Image}}' $c); if [ "$(docker inspect -f '{{.Image}}' $c)" != "$(docker image inspect -f '{{.Id}}' $i)" ]; then echo UPDATE; exit 0; fi; done; echo CURRENT`,
+    update: `cd ${dir} && docker compose pull && docker compose up -d --remove-orphans && docker image prune -f`,
+  };
+}
+
 export function helperCatalog(): Record<string, HelperApp> {
-  const out: Record<string, HelperApp> = {};
+  const out: Record<string, HelperApp> = { __casaos: casaosHelperApp() };
   for (const app of CATALOG) {
     if (app.kind === "vm-iso") continue;
     const inside = app.kind === "oci" ? dockerSetup(app, "{{WEB_PORT}}") : (app.setup ?? "");

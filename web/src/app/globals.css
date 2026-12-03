@@ -741,3 +741,10 @@ html[data-mode="light"] .w, html[data-mode="light"] .card { box-shadow: inset 0 
 
 .lookpanel { display: flex; flex-direction: column; gap: 16px; }
 .lookpanel .presets { grid-template-columns: minmax(0, 1fr); }
+
+/* Apps from the CasaOS store: their own logos, and a heading that says where they come from */
+.glyph.pic { background: rgba(255, 255, 255, 0.92); overflow: clip; }
+.glyph.pic img { width: 74%; height: 74%; object-fit: contain; }
+.storemore { margin: 28px 0 12px; }
+.storemore h2 { font-size: 18px; font-weight: 500; }
+.storemore p { color: var(--mute); font-size: 12.5px; margin-top: 4px; max-width: 70ch; }

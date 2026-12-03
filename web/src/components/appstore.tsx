@@ -19,11 +19,24 @@ const KIND: Record<CatalogApp["kind"], string> = { oci: "Container", compose: "C
 const LATEST = "__latest";
 const TIER: Record<Tier, string> = { light: "Light", standard: "Standard", heavy: "Heavy" };
 
+/** The app's picture: a built-in icon, or the store app's own logo. */
+function AppIcon({ a, size, className }: { a: CatalogApp; size: number; className: string }) {
+  if (!a.iconUrl) return <Glyph name={a.icon} size={size} className={className} />;
+  return (
+    <span className={`${className} pic`} aria-hidden="true">
+      {/* eslint-disable-next-line @next/next/no-img-element -- a logo from the CasaOS store, not a page image */}
+      <img src={a.iconUrl} alt="" loading="lazy" referrerPolicy="no-referrer" />
+    </span>
+  );
+}
+
+const STORE_CREDIT = "From the CasaOS app store (Apache 2.0). This dashboard is independent of CasaOS and IceWhale. The app itself downloads from its publisher when you install it.";
+
 function AppCard({ a, installed, onOpen }: { a: CatalogApp; installed: number; onOpen: () => void }) {
   return (
     <button type="button" className="appcard" onClick={onOpen}>
       <div className="top">
-        <Glyph name={a.icon} size={20} className="glyph lg" />
+        <AppIcon a={a} size={20} className="glyph lg" />
         <div>
           <b>{a.name}</b>
           <small>{CATEGORIES.find((c) => c.id === a.category)?.name}</small>
@@ -31,7 +44,7 @@ function AppCard({ a, installed, onOpen }: { a: CatalogApp; installed: number; o
       </div>
       <p>{a.tagline}</p>
       <div className="bot">
-        <span className="pill line">{KIND[a.kind]}</span>
+        <span className="pill line">{a.source === "casaos" ? "CasaOS store" : KIND[a.kind]}</span>
         <span className="sp" />
         {installed > 0 ? <span className="pill acc">Installed{installed > 1 ? ` ×${installed}` : ""}</span> : <span className="pill">{gb(a.resources.standard.memoryMB)} memory</span>}
       </div>
@@ -651,7 +664,7 @@ function AppSheet({ app, onClose }: { app: CatalogApp | null; onClose: () => voi
   if (!app && chosen.password) setChosen({});
   const a = app ?? last;
   return (
-    <Sheet open={!!app} onClose={onClose} wide title={a?.name ?? ""} sub={a?.tagline} icon={a && <Glyph name={a.icon} size={24} className="glyph xl" />}>
+    <Sheet open={!!app} onClose={onClose} wide title={a?.name ?? ""} sub={a?.tagline} icon={a && <AppIcon a={a} size={24} className="glyph xl" />}>
       {a &&
         (task ? (
           <Installing task={task} app={a} chosen={chosen} onDone={onClose} />
@@ -667,6 +680,12 @@ function AppSheet({ app, onClose }: { app: CatalogApp | null; onClose: () => voi
                 Website <ExternalLink size={11} />
               </a>
             </div>
+            {a.source === "casaos" && (
+              <p className="note">
+                <Info size={15} />
+                <span>{STORE_CREDIT}</span>
+              </p>
+            )}
             {a.note && (
               <p className="note">
                 <Info size={15} />
@@ -699,14 +718,33 @@ export function AppStore() {
   const guests = useLive((s) => s.overview?.guests) ?? NO_GUESTS;
   const [q, setQ] = useState("");
   const [cat, setCat] = useState<Category | "all">("all");
+  const [store, setStore] = useState<{ apps: CatalogApp[]; error?: string; loading: boolean }>({ apps: [], loading: true });
+  useEffect(() => {
+    const ac = new AbortController();
+    api<{ apps: CatalogApp[]; error?: string }>("/api/store", { signal: ac.signal })
+      .then((r) => setStore({ ...r, loading: false }))
+      .catch((e) => {
+        if ((e as Error).name !== "AbortError") setStore({ apps: [], error: errText(e), loading: false });
+      });
+    return () => ac.abort();
+  }, []);
+  // Store apps that are also built in are left out: the built-in ones are set up for this dashboard.
+  const extra = useMemo(() => {
+    const plain = (n: string) => n.toLowerCase().replace(/[^a-z0-9]/g, "");
+    const builtIn = new Set(CATALOG.map((a) => plain(a.name)));
+    return store.apps.filter((a) => !builtIn.has(plain(a.name)));
+  }, [store.apps]);
+  const all = useMemo(() => [...CATALOG, ...extra], [extra]);
   const openId = params.get("app");
-  const open = openId ? CATALOG_BY_ID[openId] ?? null : null;
+  const open = openId ? (CATALOG_BY_ID[openId] ?? extra.find((a) => a.id === openId) ?? null) : null;
   const counts = useMemo(() => {
     const m: Record<string, number> = {};
     for (const g of guests) if (g.app?.id) m[g.app.id] = (m[g.app.id] ?? 0) + 1;
     return m;
   }, [guests]);
-  const list = CATALOG.filter((a) => (cat === "all" || a.category === cat) && (!q || `${a.name} ${a.tagline} ${a.description}`.toLowerCase().includes(q.toLowerCase())));
+  const match = (a: CatalogApp) => (cat === "all" || a.category === cat) && (!q || `${a.name} ${a.tagline} ${a.description}`.toLowerCase().includes(q.toLowerCase()));
+  const list = CATALOG.filter(match);
+  const more = extra.filter(match);
   const fresh = Object.keys(counts).length === 0;
   const feat = CATALOG.find((a) => a.featured && !counts[a.id]) ?? CATALOG.find((a) => !counts[a.id]);
   const setOpen = (id: string | null) => router.replace(id ? `/apps?app=${id}` : "/apps", { scroll: false });
@@ -715,7 +753,7 @@ export function AppStore() {
     <div className="view-in">
       <div className="page-head">
         <div>
-          <p className="lbl">{CATALOG.length} apps, each in its own container or VM</p>
+          <p className="lbl">{all.length} apps, each in its own container or VM</p>
           <h1>App store</h1>
         </div>
       </div>
@@ -764,22 +802,41 @@ export function AppStore() {
       </div>
       <div className="cats" role="group" aria-label="Categories">
         <button type="button" className="cat" aria-pressed={cat === "all"} onClick={() => setCat("all")}>
-          All <span className="n">{CATALOG.length}</span>
+          All <span className="n">{all.length}</span>
         </button>
-        {CATEGORIES.map((c) => (
-          <button key={c.id} type="button" className="cat" aria-pressed={cat === c.id} onClick={() => setCat(c.id)}>
-            {c.name} <span className="n">{CATALOG.filter((a) => a.category === c.id).length}</span>
-          </button>
-        ))}
+        {CATEGORIES.map((c) => {
+          const n = all.filter((a) => a.category === c.id).length;
+          return n ? (
+            <button key={c.id} type="button" className="cat" aria-pressed={cat === c.id} onClick={() => setCat(c.id)}>
+              {c.name} <span className="n">{n}</span>
+            </button>
+          ) : null;
+        })}
       </div>
       <div className="section">
-        {list.length ? (
+        {list.length > 0 && (
           <div className="storegrid">
             {list.map((a) => (
               <AppCard key={a.id} a={a} installed={counts[a.id] ?? 0} onOpen={() => setOpen(a.id)} />
             ))}
           </div>
-        ) : (
+        )}
+        {more.length > 0 && (
+          <>
+            <div className="storemore">
+              <h2>More from the CasaOS app store</h2>
+              <p>{STORE_CREDIT}</p>
+            </div>
+            <div className="storegrid">
+              {more.map((a) => (
+                <AppCard key={a.id} a={a} installed={counts[a.id] ?? 0} onOpen={() => setOpen(a.id)} />
+              ))}
+            </div>
+          </>
+        )}
+        {store.loading && !q && <p className="empty">Loading more apps from the CasaOS app store…</p>}
+        {store.error && !store.apps.length && <p className="empty">{store.error} The built-in apps above still work.</p>}
+        {!list.length && !more.length && !store.loading && (
           <div className="empty-card">
             <b>No app matches “{q}”</b>
             <span>Any Proxmox VM or container can still get an Open link from its details on the Machines page.</span>

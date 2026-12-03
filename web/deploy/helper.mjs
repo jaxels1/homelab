@@ -46,6 +46,7 @@ export const RX = {
   ipv4: /^(\d{1,3}\.){3}\d{1,3}$/,
   share: /^[a-z0-9][a-z0-9_-]{0,31}$/,
   mountPath: /^\/[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*$/,
+  storeKey: /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/,
 };
 
 class Refused extends Error {}
@@ -62,9 +63,25 @@ const str = (v, rx, what) => {
 };
 const safePath = (p) => typeof p === "string" && RX.mountPath.test(p) && !p.split("/").includes("..");
 
+/**
+ * An app the helper may set up: one from catalog.json, or an app from the CasaOS store, made from catalog.json's
+ * __casaos recipe with the store's folder name filled in. That recipe only downloads from the CasaOS store's fixed
+ * address, and the name is checked, so the dashboard still only says which app. Exported for tests.
+ */
+export function appFor(catalog, appId, storeKey) {
+  if (typeof appId !== "string" || appId.startsWith("__")) return undefined;
+  if (Object.hasOwn(catalog, appId)) return catalog[appId];
+  const tpl = catalog.__casaos;
+  if (!tpl || !appId.startsWith("casaos-")) return undefined;
+  const key = str(storeKey, RX.storeKey, "The store app");
+  need(`casaos-${key.toLowerCase().replace(/[^a-z0-9-]+/g, "-")}`.slice(0, 41) === appId, "That store app doesn't match its name.");
+  const fill = (t) => (t ? t.replaceAll("{{STORE_KEY}}", key).replaceAll("{{APP_ID}}", appId) : t);
+  return { ...tpl, name: key, setup: fill(tpl.setup), logs: fill(tpl.logs), check: fill(tpl.check), update: fill(tpl.update) };
+}
+
 /** Check an install request and turn it into the settings of its container, or refuse. */
 function checkInstall(req, catalog, shares) {
-  const app = catalog[str(req.appId, RX.app, "The app")];
+  const app = appFor(catalog, str(req.appId, RX.app, "The app"), req.storeKey);
   need(app, "That app isn't in the catalog.");
   const vmid = int(req.vmid, 100, 999999999, "The ID");
   const bridge = str(req.bridge, RX.bridge, "The network");
@@ -313,7 +330,7 @@ function managedOrRefuse(state, vmid) {
 
 /** The install itself: copy the base (or make a plain container), start it and run the app's setup. */
 async function installInto(req, log, catalog, state, vmid, args) {
-  const app = catalog[req.appId];
+  const app = appFor(catalog, req.appId, req.storeKey);
   need(app.setup, "That app has nothing to set up in a container.");
   let webPort;
   if (req.webPort !== undefined) webPort = int(req.webPort, 1, 65535, "The web port");
@@ -321,7 +338,7 @@ async function installInto(req, log, catalog, state, vmid, args) {
 
   const remember = () => {
     const s = loadState();
-    s.managed[vmid] = { appId: req.appId, hostname: req.hostname, webPort, at: new Date().toISOString() };
+    s.managed[vmid] = { appId: req.appId, storeKey: req.storeKey, hostname: req.hostname, webPort, at: new Date().toISOString() };
     saveState(s);
   };
   const removeAgain = async () => {
@@ -490,7 +507,7 @@ export const ops = {
   async logs(req) {
     const state = loadState();
     managedOrRefuse(state, req.vmid);
-    const app = loadCatalog()[state.managed[req.vmid].appId];
+    const app = appFor(loadCatalog(), state.managed[req.vmid].appId, state.managed[req.vmid].storeKey);
     need(app?.logs, "This app has no logs to show.");
     const out = await run("pct", ["exec", String(req.vmid), "--", ...CLEAN_ENV, "bash", "-c", app.logs], null, { timeoutMs: 30000 });
     return { text: out.slice(-200_000) };
@@ -506,7 +523,7 @@ export const ops = {
   async checkApp(req) {
     const state = loadState();
     managedOrRefuse(state, req.vmid);
-    const app = loadCatalog()[state.managed[req.vmid].appId];
+    const app = appFor(loadCatalog(), state.managed[req.vmid].appId, state.managed[req.vmid].storeKey);
     if (!app?.check) return { update: false, unsupported: true };
     const out = await run("pct", ["exec", String(req.vmid), "--", ...CLEAN_ENV, "bash", "-c", app.check], null, { timeoutMs: 10 * 60 * 1000 });
     return { update: /UPDATE\s*$/.test(out.trim()) };
@@ -517,7 +534,7 @@ export const ops = {
     const state = loadState();
     managedOrRefuse(state, req.vmid);
     const m = state.managed[req.vmid];
-    const app = loadCatalog()[m.appId];
+    const app = appFor(loadCatalog(), m.appId, m.storeKey);
     need(app?.update, "This app can't be updated from the dashboard.");
     const script = app.update.replaceAll("{{WEB_PORT}}", String(m.webPort ?? app.webPort ?? 80));
     log(`Updating ${app.name}`);

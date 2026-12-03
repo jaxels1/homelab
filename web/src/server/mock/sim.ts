@@ -28,6 +28,7 @@ import type {
   UpdateItem,
 } from "@/lib/types";
 import { CATALOG_BY_ID, appUrl, type CatalogApp } from "@/lib/catalog";
+import { findStoreApp } from "../store/casaos";
 import { taskTitle } from "@/lib/tasks";
 import { badRequest, conflict, notFound } from "../errors";
 import { guestId, type Adapter } from "../adapter";
@@ -804,7 +805,7 @@ export class DemoLab implements Adapter {
 
   async installOptions(appId: string): Promise<InstallOptions> {
     this.tick();
-    if (!CATALOG_BY_ID[appId]) throw notFound("That app isn't in the catalog.");
+    if (!CATALOG_BY_ID[appId] && !(await findStoreApp(appId))) throw notFound("That app isn't in the catalog.");
     return {
       nodes: this.nodes.map((n) => ({ name: n.name, cores: n.cores, memFree: n.memTotal - n.memUsed, memTotal: n.memTotal })),
       storages: this.pools
@@ -836,7 +837,7 @@ export class DemoLab implements Adapter {
 
   async install(req: InstallRequest): Promise<{ task: string; guest: string }> {
     this.tick();
-    const app: CatalogApp | undefined = CATALOG_BY_ID[req.app];
+    const app: CatalogApp | undefined = CATALOG_BY_ID[req.app] ?? (await findStoreApp(req.app));
     if (!app) throw notFound("That app isn't in the catalog.");
     const name = (req.name ?? "").trim();
     if (!/^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,39}$/u.test(name)) throw badRequest("Names start with a letter or number and can be up to 40 characters.");

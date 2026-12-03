@@ -1,6 +1,7 @@
 import https from "node:https";
 import type { UpdateItem, UpdatesView } from "@/lib/types";
 import { CATALOG_BY_ID } from "@/lib/catalog";
+import { cachedStoreApp } from "../store/casaos";
 import { callHelper } from "./helper";
 
 /** Where releases of the dashboard are published. Matches RELEASES in deploy/helper.mjs. */
@@ -131,7 +132,7 @@ export async function check(node: string): Promise<UpdatesView> {
     const { apps: managed } = await callHelper<{ apps: { vmid: number; appId: string; hostname: string }[] }>({ op: "managed" }).catch(() => ({ apps: [] }));
     for (const a of managed) {
       const r = await callHelper<{ update: boolean }>({ op: "checkApp", vmid: a.vmid }, undefined, 11 * 60 * 1000).catch(() => null);
-      if (r?.update) apps.push({ id: `${node}/lxc/${a.vmid}`, kind: "app", name: a.hostname, detail: `New version of ${CATALOG_BY_ID[a.appId]?.name ?? a.appId}` });
+      if (r?.update) apps.push({ id: `${node}/lxc/${a.vmid}`, kind: "app", name: a.hostname, detail: `New version of ${CATALOG_BY_ID[a.appId]?.name ?? cachedStoreApp(a.appId)?.name ?? a.hostname}` });
     }
     state.apps = apps;
     state.checkedAt = state.appsCheckedAt = Date.now();

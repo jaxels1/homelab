@@ -25,6 +25,7 @@ import type {
 } from "@/lib/types";
 import * as appUpdates from "./updates";
 import { latestIso } from "./isos";
+import { cachedStoreApp, findStoreApp } from "../store/casaos";
 import { CATALOG_BY_ID, PREPARE, appUrl, dockerSetup, guessApp, type CatalogApp } from "@/lib/catalog";
 import { callHelper, helperAvailable } from "./helper";
 import { parseUpid, taskTitle } from "@/lib/tasks";
@@ -261,7 +262,8 @@ export class RealAdapter implements Adapter {
         const id = guestId(ref);
         const tags = splitTags(r.tags);
         const name = r.name ?? `${r.type === "qemu" ? "VM" : "CT"} ${r.vmid}`;
-        const app = r.template ? undefined : guessApp(name, tags);
+        const storeTag = tags.find((t) => t.startsWith("app-casaos-"));
+        const app = r.template ? undefined : ((storeTag && cachedStoreApp(storeTag.slice(4))) || guessApp(name, tags));
         // netin/netout are byte counters; turn them into rates between polls.
         const prev = this.prevNet.get(id);
         let netIn = 0;
@@ -792,7 +794,7 @@ export class RealAdapter implements Adapter {
   }
 
   async installOptions(appId: string): Promise<InstallOptions> {
-    const app = CATALOG_BY_ID[appId];
+    const app = CATALOG_BY_ID[appId] ?? (await findStoreApp(appId));
     if (!app) throw notFound("That app isn't in the catalog.");
     const content = app.kind === "vm-iso" ? "images" : "rootdir";
     const [resources, nextId, version] = await Promise.all([
@@ -843,8 +845,10 @@ export class RealAdapter implements Adapter {
   }
 
   async install(req: InstallRequest): Promise<{ task: string; guest: string }> {
-    const app = CATALOG_BY_ID[req.app];
+    const app = CATALOG_BY_ID[req.app] ?? (await findStoreApp(req.app));
     if (!app) throw notFound("That app isn't in the catalog.");
+    if (app.source === "casaos" && !this.helperReady())
+      throw unsupported("Apps from the CasaOS store install only when the dashboard runs on the Proxmox node.", "Pick one of the built-in apps instead.");
     const name = (req.name ?? "").trim();
     if (!/^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,39}$/u.test(name)) throw badRequest("Names start with a letter or number and can be up to 40 characters.");
     if (!Number.isInteger(req.cores) || req.cores < 1) throw badRequest("Pick at least one core.");
@@ -1017,6 +1021,7 @@ export class RealAdapter implements Adapter {
         {
           op: "install",
           appId: app.id,
+          storeKey: app.storeKey,
           vmid,
           hostname,
           ostemplate,
