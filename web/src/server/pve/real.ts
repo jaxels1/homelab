@@ -426,9 +426,9 @@ export class RealAdapter implements Adapter {
 
   private nodeDisks(node: string): Promise<Disk[]> {
     return this.cached(`disks:${node}`, 5 * 60_000, async () => {
-      const all = await this.client.get<
-        { devpath: string; parent?: string; by_id_link?: string; model?: string; serial?: string; size: number; type?: string; health?: string; wearout?: number | string; used?: string }[]
-      >(`/nodes/${node}/disks/list?include-partitions=1`);
+      type Row = { devpath: string; parent?: string; by_id_link?: string; model?: string; serial?: string; size: number; type?: string; health?: string; wearout?: number | string; used?: string };
+      // Partitions let LVM and ZFS members be traced to their disk; Proxmox before 7 doesn't list them.
+      const all = await this.client.get<Row[]>(`/nodes/${node}/disks/list?include-partitions=1`).catch(() => this.client.get<Row[]>(`/nodes/${node}/disks/list`));
       const layout = await this.nodeLayout(node, all);
       const list = all.filter((d) => !d.parent);
       // "local" at /var/lib/vz is the installer's own: the disk Proxmox itself runs from.
