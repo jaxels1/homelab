@@ -6,10 +6,11 @@ import { useEffect, useState } from "react";
 import { api, errText } from "@/client/api";
 import { useLive } from "@/client/store";
 import { BRAND } from "@/lib/brand";
-import type { Prefs, Status } from "@/lib/types";
+import type { Prefs, Status, UpdatesView } from "@/lib/types";
 import { AppearanceCard } from "./appearance";
 import { ConnectionForm } from "./connection";
 import { Spinner } from "./ui";
+import { ago, UpdatesSheet } from "./updates";
 import { PRESETS } from "./widgets";
 
 /** Who's signed in, when the dashboard runs on the node behind a sign-in. Shows nothing elsewhere. */
@@ -39,6 +40,79 @@ function SignedIn() {
         Sign out
       </button>
     </div>
+  );
+}
+
+/** The running version and a way to look for updates that is always there, even when nothing is new. */
+function UpdatesCard() {
+  const [view, setView] = useState<UpdatesView | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const load = () =>
+    api<UpdatesView>("/api/updates").then(
+      (v) => setView(v),
+      () => {},
+    );
+  useEffect(() => {
+    load();
+  }, []);
+
+  const checkNow = async () => {
+    setChecking(true);
+    setErr(null);
+    try {
+      const v = await api<UpdatesView>("/api/updates", { body: { check: true } });
+      setView(v);
+      useLive.getState().refresh();
+      if (v.items.length) setOpen(true);
+    } catch (e) {
+      setErr(errText(e));
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  const n = view?.items.length ?? 0;
+  const version = view?.current && view.current !== "dev" ? view.current : "a development build";
+  return (
+    <section className="setcard card" id="updates" aria-labelledby="upd-h">
+      <header>
+        <h2 id="upd-h">Updates</h2>
+        <p>The dashboard looks for a new version of itself every 15 minutes and for new versions of your apps every six hours. Nothing updates until you choose it.</p>
+      </header>
+      {view?.unavailable ? (
+        <p className="sub">{view.unavailable}</p>
+      ) : (
+        <div className="trow2">
+          <div className="tt2">
+            <b>Running {version}</b>
+            <small>
+              {!view ? "Loading" : n ? `${n === 1 ? "1 update" : `${n} updates`} ready. ` : "Everything is up to date. "}
+              {view && `Last checked ${ago(view.checkedAt)}.`}
+            </small>
+          </div>
+          {n > 0 && (
+            <button className="btn pri sm" type="button" onClick={() => setOpen(true)}>
+              See updates
+            </button>
+          )}
+          <button className="btn ghost sm" type="button" onClick={checkNow} disabled={checking || !view || view.checking}>
+            {(checking || view?.checking) && <Spinner size={14} />}
+            Check for updates
+          </button>
+        </div>
+      )}
+      {checking && <p className="sub">Checking your apps pulls their newest images, so this can take a minute.</p>}
+      {err && <p className="err">{err}</p>}
+      <UpdatesSheet
+        open={open}
+        onClose={() => {
+          setOpen(false);
+          load();
+        }}
+      />
+    </section>
   );
 }
 
@@ -97,6 +171,7 @@ export function Settings({ prefs }: { prefs: Prefs }) {
           <a href="#connection">Connection</a>
           <a href="#home">Home screen</a>
           <a href="#appearance">Appearance</a>
+          <a href="#updates">Updates</a>
           <a href="#about">About</a>
         </nav>
         <div className="setcol">
@@ -169,6 +244,8 @@ export function Settings({ prefs }: { prefs: Prefs }) {
           </section>
 
           <AppearanceCard initial={prefs.appearance} />
+
+          <UpdatesCard />
 
           <section className="setcard card" id="about" aria-labelledby="about-h">
             <header>

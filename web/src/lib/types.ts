@@ -193,12 +193,17 @@ export interface UpdateItem {
   kind: "dashboard" | "app";
   name: string;
   detail: string;
+  /** What changed, for a dashboard release. */
+  notes?: string;
+  url?: string;
 }
 
 export interface UpdatesView {
   items: UpdateItem[];
   checkedAt?: number;
   checking: boolean;
+  /** The dashboard version running now. */
+  current?: string;
   /** Why updates can't be checked here, such as a copy running on a PC. */
   unavailable?: string;
 }

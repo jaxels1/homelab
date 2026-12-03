@@ -30,6 +30,14 @@ describe("updates", () => {
     expect(isNewer("nonsense", "v0.1.0")).toBe(false);
   });
 
+  it("shows what changed in a release, without the install line every release repeats", async () => {
+    const { cleanNotes } = await import("./pve/updates");
+    const body = '- Faster installs\r\n- Fix logs\n\nInstall from the Proxmox shell:\n\n```\nbash -c "$(curl -fsSL x)"\n```';
+    expect(cleanNotes(body)).toBe("- Faster installs\n- Fix logs");
+    expect(cleanNotes('Install from the Proxmox shell:\n\n```\nbash x\n```')).toBeUndefined();
+    expect(cleanNotes(null)).toBeUndefined();
+  });
+
   it("keeps an app's data and settings when it updates, and rolls back if the new one fails", () => {
     const up = catalog.pihole.update!;
     expect(up).toContain("--volumes-from pihole-old");

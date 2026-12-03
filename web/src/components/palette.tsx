@@ -1,7 +1,7 @@
 "use client";
 
 import { Command } from "cmdk";
-import { Database, ExternalLink, Gauge, House, LayoutGrid, ListChecks, Pencil, Search, Server, Settings, Wind } from "lucide-react";
+import { Database, ExternalLink, Gauge, House, LayoutGrid, ListChecks, Pencil, RefreshCw, Search, Server, Settings, Wind } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Glyph, guestIcon } from "@/client/icons";
@@ -143,6 +143,12 @@ export function Palette() {
                   <Settings size={14} strokeWidth={1.75} />
                 </span>
                 Change connection
+              </Command.Item>
+              <Command.Item value="updates check for updates version upgrade" onSelect={() => run(() => router.push("/settings#updates"))}>
+                <span className="glyph">
+                  <RefreshCw size={14} strokeWidth={1.75} />
+                </span>
+                Check for updates
               </Command.Item>
             </Command.Group>
           </Command.List>

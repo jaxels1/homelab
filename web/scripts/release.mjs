@@ -24,9 +24,18 @@ writeFileSync(`${tgz}.sha256`, `${sum}  pve-dashboard.tgz\n`);
 const get = path.join(dist, "install.sh");
 writeFileSync(get, readFileSync(path.join(web, "deploy", "get.sh"), "utf8").replace(/\r\n/g, "\n"));
 
+// What changed: the commit subjects since the last release, shown in the dashboard's Update sheet.
+const git = (...a) => execFileSync("git", a, { cwd: web, encoding: "utf8" }).trim();
+let since = "";
+try {
+  since = git("describe", "--tags", "--abbrev=0");
+} catch {}
+const changes = git("log", "--no-merges", "--format=- %s", since ? `${since}..HEAD` : "-20");
+const install = "Install from the Proxmox shell:\n\n```\nbash -c \"$(curl -fsSL https://github.com/jaxels1/homelab/releases/latest/download/install.sh)\"\n```";
+
 execFileSync(
   "gh",
-  ["release", "create", tag, tgz, `${tgz}.sha256`, get, "--title", tag, "--notes", "Install from the Proxmox shell:\n\n```\nbash -c \"$(curl -fsSL https://github.com/jaxels1/homelab/releases/latest/download/install.sh)\"\n```"],
+  ["release", "create", tag, tgz, `${tgz}.sha256`, get, "--title", tag, "--notes", changes ? `${changes}\n\n${install}` : install],
   { cwd: web, stdio: "inherit" },
 );
 console.log(`Released ${tag}.`);

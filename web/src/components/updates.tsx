@@ -4,7 +4,7 @@ import { Check, LayoutDashboard, Package, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, errText } from "@/client/api";
 import { useLive } from "@/client/store";
-import type { UpdatesView } from "@/lib/types";
+import type { UpdateItem, UpdatesView } from "@/lib/types";
 import { Sheet, Spinner } from "./ui";
 
 /** After the dashboard updates itself it restarts. Wait for it to go away and come back, then reload the page. */
@@ -25,13 +25,37 @@ function reloadWhenBack() {
   setTimeout(tick, 5000);
 }
 
-function ago(ms?: number) {
+export function ago(ms?: number) {
   if (!ms) return "not yet";
   const m = Math.round((Date.now() - ms) / 60000);
   if (m < 1) return "just now";
   if (m < 60) return `${m} min ago`;
   const h = Math.round(m / 60);
   return `${h} ${h === 1 ? "hour" : "hours"} ago`;
+}
+
+/** The notes of a new dashboard release, as plain lines. */
+function WhatsNew({ item }: { item?: UpdateItem }) {
+  if (!item?.notes) return null;
+  const lines = item.notes
+    .split("\n")
+    .map((l) => l.replace(/^\s*[-*]\s+/, "").trim())
+    .filter(Boolean);
+  return (
+    <div className="whatsnew">
+      <b>New in the dashboard</b>
+      <ul>
+        {lines.slice(0, 12).map((l, i) => (
+          <li key={i}>{l}</li>
+        ))}
+      </ul>
+      {item.url && (
+        <a href={item.url} target="_blank" rel="noreferrer" className="linkbtn">
+          Full release notes
+        </a>
+      )}
+    </div>
+  );
 }
 
 export function UpdatesSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -99,7 +123,7 @@ export function UpdatesSheet({ open, onClose }: { open: boolean; onClose: () => 
 
   const items = view?.items ?? [];
   return (
-    <Sheet open={open} onClose={onClose} label="Updates" title="Updates" sub={view ? `Last checked ${ago(view.checkedAt)}` : undefined} icon={<RefreshCw size={20} className="glyph lg" />}>
+    <Sheet open={open} onClose={onClose} label="Updates" title="Updates" sub={view ? `${view.current && view.current !== "dev" ? `On ${view.current}. ` : ""}Last checked ${ago(view.checkedAt)}` : undefined} icon={<RefreshCw size={20} className="glyph lg" />}>
       {!view && !err && (
         <p className="muted" style={{ display: "flex", gap: 8, alignItems: "center" }}>
           <Spinner /> Loading
@@ -127,6 +151,7 @@ export function UpdatesSheet({ open, onClose }: { open: boolean; onClose: () => 
                   </button>
                 ))}
               </div>
+              <WhatsNew item={items.find((i) => i.kind === "dashboard")} />
             </>
           )}
           <div className="acts-row">
