@@ -9,6 +9,7 @@ import { guestKind, useLive } from "@/client/store";
 import { CATALOG_BY_ID, signInFor } from "@/lib/catalog";
 import { ago, bytes, duration, gb, pct, plural } from "@/lib/format";
 import type { BackupsView, Guest, LogLine, Nightly } from "@/lib/types";
+import { explainFailure } from "@/lib/tasks";
 import { LogView, useTask } from "./tasks";
 import { Meter, Sheet, Spinner, Switch } from "./ui";
 
@@ -217,6 +218,7 @@ function Backups({ g }: { g: Guest }) {
   const done = followed.detail?.status;
   const finished = !!task && !!done && done !== "running";
   const busy = !!task && !finished;
+  const failed = finished && done !== "ok";
   const handled = useRef<string | null>(null);
   useEffect(() => {
     if (!finished || handled.current === task) return;
@@ -307,6 +309,7 @@ function Backups({ g }: { g: Guest }) {
           </div>
         ))}
       {err && <p className="err">{err}</p>}
+      {failed && !err && <p className="err">The backup didn&apos;t finish. {explainFailure(followed.detail?.exit) ?? "Its log in Activity says why."}</p>}
       {shown && shown.length > 0 && (
         <div className="trows">
           {shown.map((b) => (
