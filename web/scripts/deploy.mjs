@@ -100,7 +100,9 @@ if (leaks.length) {
 
 const tgz = path.join(out, "pve-dashboard.tgz");
 rmSync(tgz, { force: true });
-execFileSync("tar", ["-czf", tgz, "-C", stage, "."], { stdio: "inherit" });
+// On Windows use its own tar: Git Bash's GNU tar reads "C:\..." as a remote host.
+const tar = process.platform === "win32" ? path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe") : "tar";
+execFileSync(tar, ["-czf", tgz, "-C", stage, "."], { stdio: "inherit" });
 console.log(`Bundle: ${path.relative(web, tgz)} (${(statSync(tgz).size / 1048576).toFixed(1)} MB)`);
 
 if (bundleOnly) {
