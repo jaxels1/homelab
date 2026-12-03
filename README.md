@@ -63,4 +63,4 @@ Open http://localhost:3100. The demo lab has two simulated nodes, ten machines, 
 
 ## Developing
 
-See [HANDOFF.md](HANDOFF.md) for how it's built, how to connect a real host, and how releases are made. `npm run check` in `web/` runs the type check, lint, tests and a production build.
+`npm run check` in `web/` runs the type check, lint, tests and a production build.

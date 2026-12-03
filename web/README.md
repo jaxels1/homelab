@@ -1,6 +1,6 @@
 # web
 
-The dashboard app (Next.js). See the [main README](../README.md) for what it is and how to install it, and [HANDOFF.md](../HANDOFF.md) for how it's built.
+The dashboard app (Next.js). See the [main README](../README.md) for what it is and how to install it.
 
 ```
 npm install

@@ -593,7 +593,7 @@ export class RealAdapter implements Adapter {
 
   async setProfile(profile: Profile): Promise<void> {
     if (!power.isLocalHost(this.conn.host) || !(await power.available()))
-      throw unsupported("Quiet and Performance work when the dashboard is installed on the Proxmox node itself.", "Install it on the node with npm run deploy. See HANDOFF.md.");
+      throw unsupported("Quiet and Performance work when the dashboard is installed on the Proxmox node itself.", "Install it on the node with the install line in the README.");
     await power.set(profile);
   }
 
