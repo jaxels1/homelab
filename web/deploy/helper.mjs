@@ -503,6 +503,26 @@ export const ops = {
     return { slot: i };
   },
 
+  /**
+   * Put a container the dashboard created back to one of its own backups. Done here because only root may restore a
+   * container whose shared folders are host paths. The dashboard stops it first and starts it again afterwards.
+   */
+  async restore(req, log) {
+    const state = loadState();
+    managedOrRefuse(state, req.vmid);
+    const v = req.vmid;
+    // Its own backups only: a vzdump file named for this container, or a backup server snapshot of it.
+    str(req.volid, new RegExp(`^[A-Za-z][\\w.-]*:backup/(vzdump-lxc-${v}-[\\w.-]+|ct/${v}/[\\w:.-]+)$`), "The backup");
+    const cfg = JSON.parse(await pvesh(["get", `/nodes/${NODE}/lxc/${v}/config`]));
+    need(!cfg.template, "Templates aren't restored.");
+    const storage = String(cfg.rootfs ?? "").split(":")[0];
+    need(RX.storage.test(storage), "Couldn't tell which storage the container lives on.");
+    const st = JSON.parse(await pvesh(["get", `/nodes/${NODE}/lxc/${v}/status/current`]));
+    need(st.status === "stopped", "Stop the container before restoring it.");
+    await run("pct", ["restore", String(v), req.volid, "--force", "1", "--storage", storage], log);
+    return { ok: true };
+  },
+
   /** The app's own output (docker logs), for the dashboard's Logs panel. */
   async logs(req) {
     const state = loadState();

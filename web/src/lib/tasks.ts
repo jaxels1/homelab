@@ -15,6 +15,8 @@ const VERB: Record<string, string> = {
   qmdestroy: "Delete",
   vzdestroy: "Delete",
   vzdump: "Back up",
+  vzrestore: "Restore",
+  qmrestore: "Restore",
   qmsnapshot: "Snapshot",
   vzsnapshot: "Snapshot",
   qmrollback: "Roll back",

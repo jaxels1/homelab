@@ -129,6 +129,22 @@ describe("demo lab", () => {
     expect(after.backups[0].notes).toBe("From the dashboard");
   });
 
+  it("restores a running machine from its own backup and starts it again", async () => {
+    const c = clock();
+    const lab = new DemoLab(c.now);
+    const ref = { node: "pve-home", type: "lxc" as const, vmid: 104 };
+    const { backups } = await lab.backups(ref);
+    await expect(lab.restoreBackup(ref, "local:backup/vzdump-lxc-999-x.tar.zst")).rejects.toThrow(/gone/);
+    const g = () => lab.overview().then((o) => o.guests.find((x) => x.id === "pve-home/lxc/104")!);
+    expect((await g()).status).toBe("running");
+    const { task } = await lab.restoreBackup(ref, backups[1].volid);
+    expect((await g()).status).not.toBe("running");
+    await expect(lab.restoreBackup(ref, backups[0].volid)).rejects.toThrow(/busy/);
+    c.advance(7000);
+    expect((await lab.task(task, 0)).status).toBe("ok");
+    expect((await g()).status).toBe("running");
+  });
+
   it("adds machines to its own nightly job and leaves Proxmox's alone", async () => {
     const lab = new DemoLab(clock().now);
     const home = { node: "pve-home", type: "lxc" as const, vmid: 104 };

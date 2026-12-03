@@ -673,6 +673,35 @@ export class DemoLab implements Adapter {
     return { task: st.task.id };
   }
 
+  async restoreBackup(ref: GuestRef, volid: string): Promise<{ task: string }> {
+    this.tick();
+    const g = this.guest(ref);
+    if (g.template) throw badRequest(`${g.name} is a template. Templates aren't restored.`);
+    if (g.status !== "running" && g.status !== "stopped") throw conflict(`${g.name} is busy ${g.status}. Try again in a few seconds.`);
+    const b = (await this.backups(ref)).backups.find((x) => x.volid === volid);
+    if (!b) throw notFound("That backup is gone. Reopen the machine to see the current list.");
+    const wasRunning = g.status === "running";
+    const when = new Date(b.time * 1000).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
+    const steps: [number, string, number?][] = [];
+    if (wasRunning) steps.push([500, `Shutting down ${g.name}`, 0.1]);
+    steps.push([1800, `Putting back the copy from ${when}`, 0.25], [4600, `  Restored ${Math.round(b.size / MiB)} MB`, 0.85]);
+    if (wasRunning) steps.push([5600, `Starting ${g.name} again`, 0.95]);
+    steps.push([6200, "Restore finished", 1]);
+    g.status = wasRunning ? "stopping" : "stopped";
+    const st = this.startTask({
+      node: g.node,
+      type: "restore",
+      target: g.id,
+      title: `Restore ${g.name}`,
+      steps,
+      onDone: () => {
+        g.status = wasRunning ? "running" : "stopped";
+        if (wasRunning) g.uptime = 0;
+      },
+    });
+    return { task: st.task.id };
+  }
+
   async guestLogs(ref: GuestRef): Promise<{ lines: LogLine[]; source: string }> {
     const g = this.guest(ref);
     if (g.status !== "running") {

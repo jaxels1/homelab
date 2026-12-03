@@ -34,6 +34,8 @@ export interface Adapter {
   backupNow(ref: GuestRef, storage: string): Promise<{ task: string }>;
   /** Add the machine to, or take it out of, the dashboard's nightly backup job. */
   setNightly(ref: GuestRef, on: boolean, storage: string): Promise<Nightly>;
+  /** Put a machine back to one of its backups: stop it, replace it with the copy, and start it again if it was running. */
+  restoreBackup(ref: GuestRef, volid: string): Promise<{ task: string }>;
   guestLogs(ref: GuestRef): Promise<{ lines: LogLine[]; source: string }>;
   /** A one-time pass to show a machine's screen inside the dashboard (through the front door on the node). */
   consoleTicket(ref: GuestRef): Promise<ConsoleTicket>;

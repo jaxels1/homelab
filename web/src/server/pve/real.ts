@@ -35,7 +35,7 @@ import { parseUpid, taskTitle } from "@/lib/tasks";
 import { BRAND } from "@/lib/brand";
 import { guestId, hostnameFrom, parseGuestId, type Adapter } from "../adapter";
 import { HttpError, badRequest, conflict, notFound, unsupported } from "../errors";
-import { NIGHTLY_AT, NIGHTLY_ID, NIGHTLY_KEEP, nextVmids, nightlyFor, unprotected, type BackupJob } from "../backupjobs";
+import { NIGHTLY_AT, NIGHTLY_ID, NIGHTLY_KEEP, hostFolders, nextVmids, nightlyFor, restoreBlocker, unprotected, type BackupJob } from "../backupjobs";
 import { loadConfig, saveConfig, type ProxmoxConn, type ShareDef } from "../config";
 import { PveClient, type SignedIn } from "./client";
 import * as power from "./power";
@@ -819,6 +819,80 @@ export class RealAdapter implements Adapter {
         throw new HttpError(403, "The dashboard isn't allowed to make backups yet.", "Press Update on the home screen (or run the installer again); it adds that permission.");
       throw e;
     }
+  }
+
+  async restoreBackup(ref: GuestRef, volid: string): Promise<{ task: string }> {
+    const c = this.client;
+    // Only a backup this machine's own list shows: never an arbitrary volume, never another machine's copy.
+    const { backups } = await this.backups(ref);
+    const b = backups.find((x) => x.volid === volid);
+    if (!b) throw notFound("That backup is gone. Reopen the machine to see the current list.");
+    const base = `/nodes/${ref.node}/${ref.type}/${ref.vmid}`;
+    const [cfg, st] = await Promise.all([c.get<Record<string, unknown>>(`${base}/config`), c.get<{ status: string; name?: string }>(`${base}/status/current`)]);
+    const name = (cfg.hostname ?? cfg.name ?? st.name ?? `machine ${ref.vmid}`) as string;
+    if (cfg.template) throw badRequest(`${name} is a template. Templates aren't restored.`);
+    if (cfg.lock) throw conflict(`${name} is busy (${cfg.lock}). Try again once that's done.`);
+    if (cfg.protection) throw badRequest(`${name} is protected in Proxmox, which blocks a restore.`, "Turn off Protection under its Options in Proxmox, then try again.");
+    const lost = restoreBlocker(ref.type, cfg);
+    if (lost) throw badRequest(`${name} has ${lost}. Restoring would erase it.`, "Restore it in the Proxmox page, where you can see each disk.");
+    // A shared folder is a host path; only root may put one back, so the dashboard's helper does that restore.
+    const viaHelper = ref.type === "lxc" && hostFolders(cfg).length > 0;
+    if (viaHelper && !this.helperReady(ref.node))
+      throw badRequest(`${name} has a shared folder, which only Proxmox's root account can put back.`, "Restore it in the Proxmox page, signed in as root.");
+    const wasRunning = st.status === "running";
+
+    const jobId = `steroids:${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+    const job: Job = {
+      all: [],
+      detail: { id: jobId, node: ref.node, type: "restore", target: guestId(ref), title: `Restore ${name}`, user: this.conn.tokenId, start: Math.floor(Date.now() / 1000), status: "running", progress: 0, lines: [], next: 0 },
+    };
+    jobs.set(jobId, job);
+    const log = (t: string, p?: number) => {
+      job.all.push(t);
+      if (p != null) job.detail.progress = p;
+    };
+    const step = async (upid: string, what: string, timeoutMs?: number) => {
+      const exit = await c.waitTask(upid, (l) => log(`  ${l}`), timeoutMs);
+      if (exit !== "OK") throw new Error(`${what} failed: ${exit}`);
+    };
+    (async () => {
+      try {
+        if (wasRunning) {
+          log(`Shutting down ${name}`, 0.05);
+          await step(await c.post<string>(`${base}/status/shutdown`, { timeout: 60, forceStop: 1 }), "Shutting it down", 3 * 60 * 1000);
+        }
+        log(`Putting back the copy from ${new Date(b.time * 1000).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}`, 0.15);
+        if (viaHelper)
+          await callHelper({ op: "restore", vmid: ref.vmid, volid }, (l) => log(`  ${l}`), 60 * 60 * 1000).catch((e: Error) => {
+            // A helper from before restores existed; it's still stopped, so say how to get it going.
+            throw /Unknown request/.test(e.message) ? new Error(`This node's dashboard is older than restoring. Press Update, then try again. ${name} is stopped; start it from its details.`) : e;
+          });
+        else {
+          // A container restore puts its disks on `storage` (default "local"), so keep it where it lives now.
+          // A VM restore without storage keeps each disk where the backup says.
+          const body =
+            ref.type === "lxc"
+              ? { vmid: ref.vmid, ostemplate: volid, restore: 1, force: 1, storage: String(cfg.rootfs ?? "").split(":")[0] || undefined }
+              : { vmid: ref.vmid, archive: volid, force: 1 };
+          await step(await c.post<string>(`/nodes/${ref.node}/${ref.type}`, body), "The restore", 60 * 60 * 1000);
+        }
+        if (wasRunning) {
+          log(`Starting ${name} again`, 0.9);
+          await step(await c.post<string>(`${base}/status/start`), "Starting it");
+        }
+        job.detail.status = "ok";
+        log("TASK OK", 1);
+      } catch (e) {
+        job.detail.status = "error";
+        job.detail.exit = (e as Error).message;
+        log(`TASK ERROR: ${job.detail.exit}`);
+      } finally {
+        job.detail.end = Math.floor(Date.now() / 1000);
+        job.detail.progress = 1;
+        this.cache.delete("ctcfg");
+      }
+    })();
+    return { task: jobId };
   }
 
   async uninstall(ref: GuestRef): Promise<void> {

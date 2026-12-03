@@ -86,6 +86,17 @@ await step("back up a machine from its details", async () => {
   await page.keyboard.press("Escape");
 });
 
+await step("restore a machine to an older backup", async () => {
+  await page.goto(base + "/machines?machine=pve-home%2Flxc%2F104", { waitUntil: "networkidle" });
+  const sheet = page.getByRole("dialog", { name: /Jellyfin/ });
+  await sheet.getByRole("button", { name: /^Restore the copy from/ }).nth(1).click({ timeout: 10000 });
+  await sheet.getByText(/Anything changed inside it since then is lost/).waitFor();
+  await sheet.getByRole("button", { name: "Restore Jellyfin" }).click();
+  await sheet.getByText(/It's offline until this finishes/).waitFor({ timeout: 10000 });
+  await page.getByText(/Jellyfin is back to the copy from/).waitFor({ timeout: 20000 });
+  await page.keyboard.press("Escape");
+});
+
 await step("a link opens a machine, and nightly backups switch on", async () => {
   await page.goto(base + "/machines?machine=pve-attic%2Flxc%2F106", { waitUntil: "networkidle" });
   const sheet = page.getByRole("dialog", { name: /Crafty Controller/ });

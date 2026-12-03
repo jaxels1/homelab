@@ -1,6 +1,6 @@
 "use client";
 
-import { Archive, ExternalLink, Minus, Monitor, Plus, Power, RotateCw, Square, SquareTerminal, Trash2 } from "lucide-react";
+import { Archive, ExternalLink, History, Minus, Monitor, Plus, Power, RotateCw, Square, SquareTerminal, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errHint, errText } from "@/client/api";
@@ -204,7 +204,10 @@ function Backups({ g }: { g: Guest }) {
   const [task, setTask] = useState<string | null>(null);
   const [all, setAll] = useState(false);
   const [nightBusy, setNightBusy] = useState(false);
+  const [asking, setAsking] = useState<string | null>(null);
+  const [restoring, setRestoring] = useState<{ task: string; time: number } | null>(null);
   const followed = useTask(task);
+  const restore = useTask(restoring?.task ?? null);
   const load = useCallback(() => {
     api<BackupsView>(`/api/guests/backups?id=${encodeURIComponent(g.id)}`)
       .then((v) => {
@@ -226,6 +229,31 @@ function Backups({ g }: { g: Guest }) {
     if (done === "ok") toast({ text: `${g.name} is backed up` });
     load();
   }, [finished, done, task, g.name, toast, load]);
+  // A restore runs until its job ends; then the machine list and this one's backups are read again.
+  const rDone = restore.detail?.status;
+  const rFinished = !!restoring && !!rDone && rDone !== "running";
+  const rBusy = !!restoring && !rFinished;
+  const rFailed = rFinished && rDone !== "ok";
+  const rHandled = useRef<string | null>(null);
+  useEffect(() => {
+    if (!rFinished || !restoring || rHandled.current === restoring.task) return;
+    rHandled.current = restoring.task;
+    if (rDone === "ok") toast({ text: `${g.name} is back to the copy from ${ago(restoring.time)}` });
+    useLive.getState().refresh();
+    load();
+  }, [rFinished, rDone, restoring, g.name, toast, load]);
+
+  const runRestore = async (volid: string, time: number) => {
+    setErr(null);
+    try {
+      const r = await api<{ task: string }>("/api/guests/backups/restore", { body: { id: g.id, volid } });
+      setAsking(null);
+      setRestoring({ task: r.task, time });
+      toast({ text: `Restoring ${g.name}`, sub: "It's offline until this finishes.", action: { label: "Show log", run: () => useLive.getState().openActivity(r.task) } });
+    } catch (e) {
+      setErr([errText(e), errHint(e)].filter(Boolean).join(" "));
+    }
+  };
 
   const start = async () => {
     setErr(null);
@@ -281,7 +309,7 @@ function Backups({ g }: { g: Guest }) {
                 ))}
               </select>
             )}
-            <button className="btn ghost sm" type="button" onClick={start} disabled={busy || !target}>
+            <button className="btn ghost sm" type="button" onClick={start} disabled={busy || rBusy || !target}>
               {busy ? <Spinner size={13} /> : <Archive size={14} />}
               {busy ? "Backing up" : "Back up now"}
             </button>
@@ -310,16 +338,27 @@ function Backups({ g }: { g: Guest }) {
         ))}
       {err && <p className="err">{err}</p>}
       {failed && !err && <p className="err">The backup didn&apos;t finish. {explainFailure(followed.detail?.exit) ?? "Its log in Activity says why."}</p>}
+      {rBusy && (
+        <p className="sub" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <Spinner size={13} />
+          Restoring {g.name} to the copy from {ago(restoring!.time)}. It&apos;s offline until this finishes, usually a few minutes.
+        </p>
+      )}
+      {rFailed && !err && <p className="err">The restore didn&apos;t finish. {explainFailure(restore.detail?.exit) ?? "Its log in Activity says why."}</p>}
       {shown && shown.length > 0 && (
         <div className="trows">
           {shown.map((b) => (
-            <div key={b.volid} className="trow">
+            <div key={b.volid} className="trow withact">
               <span>
                 {ago(b.time)}
                 {b.notes ? <small style={{ display: "block", color: "var(--mute)" }}>{b.notes}</small> : null}
               </span>
               <span className="muted">{b.storage}</span>
               <b>{bytes(b.size)}</b>
+              <button type="button" className="btn ghost xs" disabled={rBusy || busy || g.status === "installing"} onClick={() => setAsking(asking === b.volid ? null : b.volid)} aria-label={`Restore the copy from ${ago(b.time)}`}>
+                <History size={13} />
+                Restore
+              </button>
             </div>
           ))}
         </div>
@@ -329,7 +368,30 @@ function Backups({ g }: { g: Guest }) {
           {all ? "Show fewer" : `Show all ${view.backups.length}`}
         </button>
       )}
-      {view && view.backups.length > 0 && <p className="sub">To go back to a backup, open {g.name} in the Proxmox page, then Backup, pick one and press Restore.</p>}
+      {(() => {
+        const b = asking ? view?.backups.find((x) => x.volid === asking) : undefined;
+        if (!b) return null;
+        const running = g.status === "running";
+        return (
+          <div className="trow2 ask" style={{ marginTop: 10 }}>
+            <div className="tt2">
+              <b>Go back to the copy from {ago(b.time)}?</b>
+              <small>
+                {running ? `${g.name} shuts down, is replaced with that copy, then starts again.` : `${g.name} is replaced with that copy.`} Anything changed inside it since then is lost. Files in shared folders stay as they are.
+              </small>
+            </div>
+            <div className="acts-row" style={{ margin: 0 }}>
+              <button className="btn ghost sm" type="button" onClick={() => setAsking(null)}>
+                Keep it as it is
+              </button>
+              <button className="btn danger sm" type="button" onClick={() => runRestore(b.volid, b.time)}>
+                <History size={14} />
+                Restore {g.name}
+              </button>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }
@@ -367,7 +429,7 @@ function Uninstall({ g, onDone }: { g: Guest; onDone: () => void }) {
           </button>
         </div>
       ) : (
-        <div className="trow2">
+        <div className="trow2 ask">
           <div className="tt2">
             <b>Delete {g.name} for good?</b>
             <small>Its settings and anything saved inside it are gone afterwards. Only a backup can bring it back.</small>

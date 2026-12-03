@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NIGHTLY_ID, covers, nextVmids, nightlyFor } from "./backupjobs";
+import { NIGHTLY_ID, covers, hostFolders, nextVmids, nightlyFor, restoreBlocker } from "./backupjobs";
 
 describe("backup jobs", () => {
   it("knows which machines a job covers", () => {
@@ -39,5 +39,18 @@ describe("apps without a backup", () => {
     const { unprotected } = await import("./backupjobs");
     expect(unprotected(guests, [{ id: "x", vmid: "100" }])).toEqual(["b"]);
     expect(unprotected(guests, [{ id: "x", vmid: "100" }, { id: "y", pool: "media" }])).toEqual([]);
+  });
+
+  it("refuses a restore that would erase a disk the backups leave out", () => {
+    expect(restoreBlocker("lxc", { rootfs: "local-lvm:vm-100-disk-0,size=8G", mp0: "/tank/media,mp=/media" })).toBeUndefined();
+    expect(restoreBlocker("lxc", { mp0: "local-lvm:vm-100-disk-1,mp=/data,size=50G" })).toMatch(/extra disk/);
+    expect(restoreBlocker("lxc", { mp0: "local-lvm:vm-100-disk-1,mp=/data,backup=1,size=50G" })).toBeUndefined();
+    expect(restoreBlocker("qemu", { scsi0: "local-lvm:vm-101-disk-0,size=32G", ide2: "local:iso/x.iso,media=cdrom" })).toBeUndefined();
+    expect(restoreBlocker("qemu", { scsi1: "tank:vm-101-disk-1,backup=0,size=1T" })).toMatch(/disk/);
+    expect(restoreBlocker("qemu", { ide2: "none,media=cdrom" })).toBeUndefined();
+  });
+
+  it("finds shared folders on a container", () => {
+    expect(hostFolders({ mp0: "/tank/media,mp=/media", mp1: "local-lvm:vm-1-disk-1,mp=/x", rootfs: "/x" })).toEqual(["/tank/media"]);
   });
 });

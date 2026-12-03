@@ -56,3 +56,31 @@ export function unprotected(guests: { id: string; node: string; vmid: number; te
   if (jobs.some((j) => j.pool && j.enabled !== 0 && j.enabled !== false)) return [];
   return guests.filter((g) => g.app && !g.template && g.status !== "installing" && !jobs.some((j) => covers(j, g.node, g.vmid))).map((g) => g.id);
 }
+
+/**
+ * What a restore would lose, from the machine's current Proxmox config. Restoring replaces every disk the machine has,
+ * so a disk its backups leave out (a container mount point without backup=1, a VM disk with backup=0) would be erased.
+ * Undefined when nothing is lost.
+ */
+export function restoreBlocker(type: "qemu" | "lxc", cfg: Record<string, unknown>): string | undefined {
+  for (const [k, v] of Object.entries(cfg)) {
+    if (typeof v !== "string") continue;
+    const opts = v.split(",");
+    if (type === "lxc" && /^mp\d+$/.test(k)) {
+      if (opts[0].startsWith("/")) continue; // a folder on the host, which a restore leaves alone
+      if (!opts.includes("backup=1")) return "an extra disk that its backups leave out";
+    }
+    if (type === "qemu" && /^(scsi|sata|virtio|ide)\d+$/.test(k)) {
+      if (opts.includes("media=cdrom") || opts[0] === "none") continue;
+      if (opts.includes("backup=0")) return "a disk that its backups leave out";
+    }
+  }
+  return undefined;
+}
+
+/** Container mount points that are folders on the host (the dashboard's shared folders). */
+export function hostFolders(cfg: Record<string, unknown>): string[] {
+  return Object.entries(cfg)
+    .filter(([k, v]) => /^mp\d+$/.test(k) && typeof v === "string" && v.startsWith("/"))
+    .map(([, v]) => (v as string).split(",")[0]);
+}
