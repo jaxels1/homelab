@@ -49,7 +49,7 @@ export function taskTitle(type: string, target: string | undefined, name?: strin
   const verb = VERB[type];
   const what = name ?? (target ? `machine ${target}` : "");
   if (verb) {
-    if (type === "vzdump" && !target) return "Back up all machines";
+    if (type === "vzdump" && !target) return "Scheduled backup";
     return what ? `${verb} ${what}` : verb;
   }
   const words = type.replace(/[-_]+/g, " ");

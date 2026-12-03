@@ -3,7 +3,7 @@ import { explainFailure, taskTitle } from "./tasks";
 
 describe("task wording", () => {
   it("names tasks without Proxmox words", () => {
-    expect(taskTitle("vzdump", undefined)).toBe("Back up all machines");
+    expect(taskTitle("vzdump", undefined)).toBe("Scheduled backup");
     expect(taskTitle("qmstart", "100")).toBe("Start machine 100");
     expect(taskTitle("qmstart", "100", "Home Assistant")).toBe("Start Home Assistant");
     expect(taskTitle("startall", undefined)).toBe("Start machines after boot");

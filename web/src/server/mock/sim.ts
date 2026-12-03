@@ -339,7 +339,7 @@ export class DemoLab implements Adapter {
       push({
         node: "pve-home",
         type: "vzdump",
-        title: "Back up all machines",
+        title: "Scheduled backup",
         user: "root@pam",
         start,
         end: start + (failed ? 1260 : 1840),
@@ -437,7 +437,7 @@ export class DemoLab implements Adapter {
 
   // A newer dashboard and a newer Jellyfin image, so the Updates button has something to show.
   private updateItems: UpdateItem[] = [
-    { id: "dashboard", kind: "dashboard", name: "Dashboard", detail: "v0.5.1 to v0.6.0", notes: "- Plainer words across the dashboard\n- Store app logos on the Machines page" },
+    { id: "dashboard", kind: "dashboard", name: "Dashboard", detail: "v0.5.1 to v0.6.0", notes: "- Back up a machine with one button, or every night\n- Plainer words across the dashboard\n- Store app logos on the Machines page" },
     { id: "pve-home/lxc/104", kind: "app", name: "Jellyfin", detail: "New version of Jellyfin" },
   ];
   private updatesCheckedAt = Date.now();
