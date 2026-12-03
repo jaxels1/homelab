@@ -28,6 +28,9 @@ const REGISTRY = path.join(STATE_DIR, "managed.json");
 const NODE = os.hostname().split(".")[0];
 // Where the dashboard's own updates come from. Fixed here so nothing the dashboard sends can change it.
 const RELEASES = "https://github.com/jaxels1/homelab/releases/latest/download";
+// Commands inside containers get a plain language setting: the node's en_US.UTF-8 isn't installed there, and apt
+// and perl print a page of warnings about it.
+const CLEAN_ENV = ["env", "LANG=C.UTF-8", "LC_ALL=C.UTF-8", "DEBIAN_FRONTEND=noninteractive"];
 // Unprivileged containers map root inside to 100000 on the host.
 const CT_ROOT_UID = 100000;
 
@@ -207,7 +210,7 @@ const ops = {
         log("Your password will be set during setup.");
       }
       log(`Setting up ${app.name}. Installing Docker and pulling the app takes a few minutes.`);
-      await run("pct", ["exec", String(vmid), "--", "bash", "-c", script], (l) => log(`  ${l}`));
+      await run("pct", ["exec", String(vmid), "--", ...CLEAN_ENV, "bash", "-c", script], (l) => log(`  ${l}`));
     } catch (e) {
       // Don't leave a half-made container behind: the next try would trip over its name and ID.
       log(`Setup failed, so removing container ${vmid} again`);
@@ -271,7 +274,7 @@ const ops = {
     managedOrRefuse(state, req.vmid);
     const app = loadCatalog()[state.managed[req.vmid].appId];
     need(app?.logs, "This app has no logs to show.");
-    const out = await run("pct", ["exec", String(req.vmid), "--", "bash", "-c", app.logs], null, { timeoutMs: 30000 });
+    const out = await run("pct", ["exec", String(req.vmid), "--", ...CLEAN_ENV, "bash", "-c", app.logs], null, { timeoutMs: 30000 });
     return { text: out.slice(-200_000) };
   },
 
@@ -287,7 +290,7 @@ const ops = {
     managedOrRefuse(state, req.vmid);
     const app = loadCatalog()[state.managed[req.vmid].appId];
     if (!app?.check) return { update: false, unsupported: true };
-    const out = await run("pct", ["exec", String(req.vmid), "--", "bash", "-c", app.check], null, { timeoutMs: 10 * 60 * 1000 });
+    const out = await run("pct", ["exec", String(req.vmid), "--", ...CLEAN_ENV, "bash", "-c", app.check], null, { timeoutMs: 10 * 60 * 1000 });
     return { update: /UPDATE\s*$/.test(out.trim()) };
   },
 
@@ -300,7 +303,7 @@ const ops = {
     need(app?.update, "This app can't be updated from the dashboard.");
     const script = app.update.replaceAll("{{WEB_PORT}}", String(m.webPort ?? app.webPort ?? 80));
     log(`Updating ${app.name}`);
-    await run("pct", ["exec", String(req.vmid), "--", "bash", "-c", script], (l) => log(`  ${l}`));
+    await run("pct", ["exec", String(req.vmid), "--", ...CLEAN_ENV, "bash", "-c", script], (l) => log(`  ${l}`));
     return {};
   },
 
