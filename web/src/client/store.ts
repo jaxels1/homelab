@@ -3,6 +3,10 @@
 import { create } from "zustand";
 import type { Guest, GuestAction, Overview, Profile, RrdPoint, Status } from "@/lib/types";
 import { ApiError, api, errHint, errText } from "./api";
+import { explainFailure } from "@/lib/tasks";
+
+/** Power actions still running, so a failure that comes later still gets said out loud. */
+const watched = new Map<string, { name: string; what: string; at: number }>();
 
 export interface Toast {
   id: number;
@@ -112,6 +116,14 @@ export const useLive = create<LiveState>((set, get) => ({
         netOutHist: push(s.netOutHist, netOut),
         profilePending: pend && pend === ov.profile ? null : pend,
       }));
+      for (const [id, w] of watched) {
+        const t = ov.tasks.find((x) => x.id === id);
+        if (t?.status === "error") {
+          const why = explainFailure(t.exit) ?? (t.exit ? `Proxmox said: ${t.exit}` : undefined);
+          get().toast({ text: `Couldn't ${w.what} ${w.name}`, sub: why, bad: true, action: { label: "Show log", run: () => get().openActivity(id) } });
+        }
+        if ((t && t.status !== "running") || Date.now() - w.at > 15 * 60_000) watched.delete(id);
+      }
     } catch (e) {
       set((s) => ({ error: { message: errText(e), hint: errHint(e), status: e instanceof ApiError ? e.status : undefined }, failures: s.failures + 1 }));
     }
@@ -134,6 +146,7 @@ export const useLive = create<LiveState>((set, get) => ({
     try {
       const r = await api<{ task: string }>("/api/guests/action", { body: { id: g.id, action } });
       get().toast({ text: `${verb} ${g.name}`, action: { label: "Show log", run: () => get().openActivity(r.task) } });
+      watched.set(r.task, { name: g.name, what: { start: "start", shutdown: "shut down", stop: "stop", reboot: "restart" }[action], at: Date.now() });
       await get().refresh();
     } catch (e) {
       get().toast({ text: errText(e), sub: errHint(e), bad: true });
