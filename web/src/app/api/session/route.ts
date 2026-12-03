@@ -60,7 +60,10 @@ export const POST = route(async (req) => {
     } catch (e) {
       if (e instanceof HttpError && e.status === 401) {
         const prev = fails.get(ip);
-        fails.set(ip, { n: prev && Date.now() - prev.at < WINDOW ? prev.n + 1 : 1, at: Date.now() });
+        // Forget old entries so a flood of addresses can't grow this without end.
+        if (fails.size > 500) for (const [k, v] of fails) if (Date.now() - v.at > WINDOW) fails.delete(k);
+        while (fails.size > 2000) fails.delete(fails.keys().next().value!);
+        fails.set(ip,{ n: prev && Date.now() - prev.at < WINDOW ? prev.n + 1 : 1, at: Date.now() });
       }
       throw e;
     }

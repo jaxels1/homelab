@@ -751,14 +751,21 @@ export class RealAdapter implements Adapter {
     const { targets } = await this.backups(ref);
     if (!targets.some((t) => t.name === storage)) throw badRequest(`${storage} can't hold backups on ${ref.node}. Pick another place.`);
     // Snapshot mode keeps the machine running while it's copied; zstd is fast and small.
-    const upid = await this.client.post<string>(`/nodes/${ref.node}/vzdump`, {
-      vmid: ref.vmid,
-      storage,
-      mode: "snapshot",
-      compress: "zstd",
-      "notes-template": "{{guestname}}, from the dashboard",
-    });
-    return { task: upid };
+    try {
+      const upid = await this.client.post<string>(`/nodes/${ref.node}/vzdump`, {
+        vmid: ref.vmid,
+        storage,
+        mode: "snapshot",
+        compress: "zstd",
+        "notes-template": "{{guestname}}, from the dashboard",
+      });
+      return { task: upid };
+    } catch (e) {
+      // Dashboards installed before backups existed lack VM.Backup until the installer runs again.
+      if (e instanceof HttpError && e.status === 403)
+        throw new HttpError(403, "The dashboard isn't allowed to make backups yet.", "Press Update on the home screen (or run the installer again); it adds that permission.");
+      throw e;
+    }
   }
 
   async uninstall(ref: GuestRef): Promise<void> {
