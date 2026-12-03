@@ -97,6 +97,16 @@ await step("restore a machine to an older backup", async () => {
   await page.keyboard.press("Escape");
 });
 
+await step("bring back a removed app from its backup", async () => {
+  await page.goto(base + "/machines", { waitUntil: "networkidle" });
+  const sec = page.getByRole("region", { name: "Removed, with backups" });
+  await sec.getByRole("button", { name: "Bring back" }).first().click({ timeout: 10000 });
+  await sec.getByText(/comes back as container 120/).waitFor();
+  await sec.getByRole("button", { name: "Bring back Paperless-ngx" }).click();
+  await page.getByText(/Paperless-ngx is back/).waitFor({ timeout: 20000 });
+  await page.getByRole("button", { name: /^Paperless-ngx, Running/ }).waitFor({ timeout: 10000 });
+});
+
 await step("a link opens a machine, and nightly backups switch on", async () => {
   await page.goto(base + "/machines?machine=pve-attic%2Flxc%2F106", { waitUntil: "networkidle" });
   const sheet = page.getByRole("dialog", { name: /Crafty Controller/ });

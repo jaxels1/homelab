@@ -115,6 +115,17 @@ export interface Backup {
   protected?: boolean;
 }
 
+/** A machine that no longer exists but still has backups, so it can be brought back. */
+export interface RemovedMachine {
+  vmid: number;
+  node: string;
+  type: "qemu" | "lxc";
+  /** From the backups' notes; "Machine 120" when they have none. */
+  name: string;
+  /** Newest first. */
+  backups: Backup[];
+}
+
 export interface BackupsView {
   backups: Backup[];
   /** Pools on the machine's node that can hold backups, most free space first. */

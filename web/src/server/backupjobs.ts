@@ -84,3 +84,20 @@ export function hostFolders(cfg: Record<string, unknown>): string[] {
     .filter(([k, v]) => /^mp\d+$/.test(k) && typeof v === "string" && v.startsWith("/"))
     .map(([, v]) => (v as string).split(",")[0]);
 }
+
+/** A machine's name from a backup's notes ("Jellyfin, nightly" or just "Jellyfin"). */
+export function nameFromNotes(notes: string | undefined): string | undefined {
+  const n = notes?.split("\n")[0].split(/,\s/)[0].trim();
+  return n || undefined;
+}
+
+/** The main section of a config that Proxmox's extractconfig returns (snapshots follow in [sections]). */
+export function parseBackupConfig(text: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const line of text.split("\n")) {
+    if (line.startsWith("[")) break;
+    const m = /^([a-z][\w-]*):\s?(.*)$/.exec(line);
+    if (m && !line.startsWith("#")) out[m[1]] = m[2];
+  }
+  return out;
+}

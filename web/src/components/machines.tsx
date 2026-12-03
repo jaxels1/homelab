@@ -8,6 +8,7 @@ import { guestKind, useLive } from "@/client/store";
 import { bytes, duration, pct, plural } from "@/lib/format";
 import type { Guest } from "@/lib/types";
 import { STATUS_TEXT } from "./guest";
+import { Removed } from "./removed";
 import { Meter, Seg } from "./ui";
 
 type Filter = "all" | "running" | "stopped" | "qemu" | "lxc";
@@ -150,6 +151,7 @@ export function Machines() {
         {ov && list.map((g) => <Row key={g.id} g={g} />)}
         {ov && !list.length && <p className="empty" style={{ padding: 18 }}>{all.length ? "No machine matches these filters." : "No VMs or containers yet. Install an app to create the first one."}</p>}
       </div>
+      <Removed />
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NIGHTLY_ID, covers, hostFolders, nextVmids, nightlyFor, restoreBlocker } from "./backupjobs";
+import { NIGHTLY_ID, covers, hostFolders, nameFromNotes, nextVmids, nightlyFor, parseBackupConfig, restoreBlocker } from "./backupjobs";
 
 describe("backup jobs", () => {
   it("knows which machines a job covers", () => {
@@ -48,6 +48,15 @@ describe("apps without a backup", () => {
     expect(restoreBlocker("qemu", { scsi0: "local-lvm:vm-101-disk-0,size=32G", ide2: "local:iso/x.iso,media=cdrom" })).toBeUndefined();
     expect(restoreBlocker("qemu", { scsi1: "tank:vm-101-disk-1,backup=0,size=1T" })).toMatch(/disk/);
     expect(restoreBlocker("qemu", { ide2: "none,media=cdrom" })).toBeUndefined();
+  });
+
+  it("reads a name and settings out of a backup", () => {
+    expect(nameFromNotes("Jellyfin, nightly")).toBe("Jellyfin");
+    expect(nameFromNotes("Home Assistant")).toBe("Home Assistant");
+    expect(nameFromNotes("")).toBeUndefined();
+    const cfg = parseBackupConfig("arch: amd64\nhostname: paperless\nrootfs: local-lvm:vm-120-disk-0,size=16G\nmp0: /tank/docs,mp=/docs\n#a comment: no\n\n[snap1]\nhostname: old\n");
+    expect(cfg).toMatchObject({ hostname: "paperless", rootfs: "local-lvm:vm-120-disk-0,size=16G" });
+    expect(hostFolders(cfg)).toEqual(["/tank/docs"]);
   });
 
   it("finds shared folders on a container", () => {

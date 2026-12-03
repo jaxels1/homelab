@@ -6,6 +6,7 @@
 import type {
   Backup,
   BackupsView,
+  RemovedMachine,
   Nightly,
   ConsoleTicket,
   Disk,
@@ -174,6 +175,8 @@ export class DemoLab implements Adapter {
   private pid = 0x4a10;
   /** Saved copies by guest id, filled with a few nightly ones the first time a machine is asked about. */
   private backupsBy = new Map<string, Backup[]>();
+  /** Machines that were uninstalled while they had backups, as they were, so Bring back can make them again. */
+  private removed = new Map<string, SimGuest>();
   /** Scheduled backup jobs: one made "in Proxmox" for every machine on pve-home, and the dashboard's own once it's used. */
   private jobs: BackupJob[] = [{ id: "backup-6f1c2a", all: 1, node: "pve-home", schedule: "03:00", storage: "local", enabled: 1 }];
 
@@ -276,6 +279,19 @@ export class DemoLab implements Adapter {
     g("pve-attic", "lxc", 106, "Crafty Controller", "running", 4, 6, 24, { cpu: 0.12, cpuVar: 0.2, mem: 0.7, net: 120e3 }, "crafty", "192.168.1.50", ["games"]);
     g("pve-attic", "lxc", 107, "Vaultwarden", "running", 1, 0.5, 4, { cpu: 0.01, cpuVar: 0.01, mem: 0.22, net: 3e3 }, "vaultwarden", "192.168.1.51");
     g("pve-attic", "qemu", 111, "win11-lab", "stopped", 4, 8, 64, { cpu: 0.1, cpuVar: 0.1, mem: 0.8, net: 30e3 }, undefined, undefined, ["lab"]);
+
+    // An app uninstalled two weeks ago, whose backups are still on local: what Bring back is for.
+    g("pve-home", "lxc", 120, "Paperless-ngx", "running", 2, 2, 16, { cpu: 0.03, cpuVar: 0.04, mem: 0.5, net: 8e3 }, "paperless", "192.168.1.54");
+    {
+      const gone = this.guests.get("pve-home/lxc/120")!;
+      this.guests.delete(gone.id);
+      this.removed.set(gone.id, gone);
+      const day = Math.floor(t / 86400) * 86400 - 5 * 3600;
+      this.backupsBy.set(gone.id, [
+        { volid: "local:backup/vzdump-lxc-120-night-1.tar.zst", storage: "local", time: day - 15 * 86400, size: 1.4 * GiB, notes: "Paperless-ngx, nightly" },
+        { volid: "local:backup/vzdump-lxc-120-night-2.tar.zst", storage: "local", time: day - 16 * 86400, size: 1.38 * GiB, notes: "Paperless-ngx, nightly" },
+      ]);
+    }
 
     this.pools = [
       { id: "pve-home/local", node: "pve-home", name: "local", type: "dir", content: ["iso", "vztmpl", "backup"], used: 18.2 * GiB, total: 94 * GiB, active: true, shared: false },
@@ -702,6 +718,44 @@ export class DemoLab implements Adapter {
     return { task: st.task.id };
   }
 
+  async removedMachines(): Promise<RemovedMachine[]> {
+    this.tick();
+    return [...this.removed.values()]
+      .filter((g) => !this.guests.has(g.id) && this.backupsBy.get(g.id)?.length)
+      .map((g) => ({ vmid: g.vmid, node: g.node, type: g.type, name: g.name, backups: [...this.backupsBy.get(g.id)!].sort((a, b) => b.time - a.time) }))
+      .sort((a, b) => b.backups[0].time - a.backups[0].time);
+  }
+
+  async bringBack(volid: string): Promise<{ task: string; guest: string }> {
+    this.tick();
+    const g = [...this.removed.values()].find((x) => this.backupsBy.get(x.id)?.some((b) => b.volid === volid));
+    if (!g || this.guests.has(g.id)) throw notFound("That backup is gone, or its machine is back already.");
+    if (this.bringing.has(g.id)) throw conflict(`${g.name} is already coming back.`);
+    const b = this.backupsBy.get(g.id)!.find((x) => x.volid === volid)!;
+    const when = new Date(b.time * 1000).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
+    this.bringing.add(g.id);
+    const st = this.startTask({
+      node: g.node,
+      type: "restore",
+      target: g.id,
+      title: `Bring back ${g.name}`,
+      steps: [
+        [400, `Bringing back ${g.name} from the copy of ${when}`, 0.1],
+        [3800, `  Restored ${Math.round(b.size / MiB)} MB`, 0.8],
+        [4800, `Starting ${g.name}`, 0.95],
+        [5600, `${g.name} is running`, 1],
+      ],
+      onDone: () => {
+        this.bringing.delete(g.id);
+        this.removed.delete(g.id);
+        this.guests.set(g.id, { ...g, status: "running", uptime: 0, createdAt: this.nowSec() });
+      },
+    });
+    return { task: st.task.id, guest: g.id };
+  }
+
+  private bringing = new Set<string>();
+
   async guestLogs(ref: GuestRef): Promise<{ lines: LogLine[]; source: string }> {
     const g = this.guest(ref);
     if (g.status !== "running") {
@@ -893,6 +947,8 @@ export class DemoLab implements Adapter {
     const g = this.guest(ref);
     if (!g.tags.includes("steroids")) throw badRequest("Only apps installed from the app store can be uninstalled here.", "Remove other machines from the Proxmox page.");
     if (["starting", "stopping", "installing"].includes(g.status)) throw conflict(`${g.name} is busy ${g.status}. Try again in a few seconds.`);
+    // Its backups stay, so keep the machine as it was for Bring back.
+    if ((await this.backups(ref)).backups.length) this.removed.set(g.id, { ...g });
     this.guests.delete(g.id);
     // Like Proxmox's purge: the machine leaves backup jobs, its backup files stay.
     const mine = this.jobs.find((j) => j.id === NIGHTLY_ID);
@@ -956,10 +1012,16 @@ export class DemoLab implements Adapter {
     };
   }
 
+  /** IDs that still have backups, from machines that exist or were removed. A new machine shouldn't reuse one. */
+  private backupIds() {
+    return new Set([...this.backupsBy.entries()].filter(([, l]) => l.length).map(([id]) => Number(id.split("/")[2])));
+  }
+
   private nextId() {
     let id = 100;
     const used = new Set([...this.guests.values()].map((g) => g.vmid));
-    while (used.has(id)) id++;
+    const backed = this.backupIds();
+    while (used.has(id) || backed.has(id)) id++;
     return id;
   }
 
@@ -976,6 +1038,7 @@ export class DemoLab implements Adapter {
     const vmid = req.vmid ?? this.nextId();
     if (vmid < 100 || vmid > 999999999) throw badRequest("IDs run from 100 to 999999999.");
     if ([...this.guests.values()].some((g) => g.vmid === vmid)) throw conflict(`ID ${vmid} is taken. Leave it empty to use the next free one.`);
+    if (this.backupIds().has(vmid)) throw conflict(`ID ${vmid} still has backups of a removed machine. Leave it empty to use the next free one.`);
     if (!Number.isInteger(req.cores) || req.cores < 1 || req.cores > node.cores) throw badRequest(`Pick between 1 and ${node.cores} cores.`);
     const memFree = node.memTotal - node.memUsed;
     if (req.memoryMB * MiB > memFree) throw badRequest(`${node.name} has ${(memFree / GiB).toFixed(1)} GB of memory free. Pick a smaller size or another machine.`);

@@ -565,6 +565,8 @@ dialog.palette::backdrop { background: rgba(var(--sh), 0.45); }
 .diskrow.warn .glyph { color: var(--alert); background: var(--alert-soft); }
 .sharerow { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 12px 14px; border-top: 1px solid var(--line); }
 .sharerow:first-child { border-top: 0; }
+.rmrow { border-top: 1px solid var(--line); }
+.rmrow:first-child { border-top: 0; }
 .sharerow b { font-weight: 500; }
 .sharerow small { color: var(--mute); font-size: 12px; display: block; }
 .mounts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }

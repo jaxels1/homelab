@@ -145,6 +145,31 @@ describe("demo lab", () => {
     expect((await g()).status).toBe("running");
   });
 
+  it("brings back a removed app from its backup, with its old ID", async () => {
+    const c = clock();
+    const lab = new DemoLab(c.now);
+    const [paperless] = await lab.removedMachines();
+    expect(paperless).toMatchObject({ vmid: 120, name: "Paperless-ngx", type: "lxc" });
+    await expect(lab.bringBack("local:backup/vzdump-lxc-999-x.tar.zst")).rejects.toThrow(/gone/);
+    const { task, guest } = await lab.bringBack(paperless.backups[1].volid);
+    expect(guest).toBe("pve-home/lxc/120");
+    await expect(lab.bringBack(paperless.backups[0].volid)).rejects.toThrow(/already coming back/);
+    c.advance(6000);
+    expect((await lab.task(task, 0)).status).toBe("ok");
+    expect((await lab.overview()).guests.find((g) => g.id === guest)?.status).toBe("running");
+    expect(await lab.removedMachines()).toEqual([]);
+  });
+
+  it("never gives a new app the ID of a removed one that still has backups", async () => {
+    const lab = new DemoLab(clock().now);
+    const opts = await lab.installOptions("uptime-kuma");
+    expect(opts.nextId).not.toBe(120);
+    const home = { node: "pve-home", type: "lxc" as const, vmid: 104 };
+    await lab.uninstall(home);
+    expect((await lab.removedMachines()).map((m) => m.vmid)).toContain(104);
+    expect((await lab.installOptions("uptime-kuma")).nextId).not.toBe(104);
+  });
+
   it("adds machines to its own nightly job and leaves Proxmox's alone", async () => {
     const lab = new DemoLab(clock().now);
     const home = { node: "pve-home", type: "lxc" as const, vmid: 104 };

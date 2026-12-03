@@ -163,9 +163,9 @@ export function checkPassword(pw, app) {
 function loadState() {
   try {
     const s = JSON.parse(readFileSync(REGISTRY, "utf8"));
-    return { managed: s.managed ?? {}, shares: s.shares ?? {}, base: s.base ?? null };
+    return { managed: s.managed ?? {}, removed: s.removed ?? {}, shares: s.shares ?? {}, base: s.base ?? null };
   } catch {
-    return { managed: {}, shares: {}, base: null };
+    return { managed: {}, removed: {}, shares: {}, base: null };
   }
 }
 function saveState(s) {
@@ -523,6 +523,25 @@ export const ops = {
     return { ok: true };
   },
 
+  /**
+   * Make a container the dashboard created and later removed again, from one of its backups, with its old ID. Root is
+   * needed when it had shared folders (host paths). Only for IDs the helper itself recorded as removed.
+   */
+  async bringBack(req, log) {
+    const state = loadState();
+    const v = int(req.vmid, 100, 999999999, "The ID");
+    need(state.removed[v], "This container wasn't removed by the dashboard, so the helper won't bring it back.");
+    str(req.volid, new RegExp(`^[A-Za-z][\\w.-]*:backup/(vzdump-lxc-${v}-[\\w.-]+|ct/${v}/[\\w:.-]+)$`), "The backup");
+    str(req.storage, RX.storage, "The storage");
+    const used = JSON.parse(await pvesh(["get", "/cluster/resources", "--type", "vm"])).some((r) => Number(r.vmid) === v);
+    need(!used, `ID ${v} is in use again.`);
+    await run("pct", ["restore", String(v), req.volid, "--storage", req.storage], log);
+    state.managed[v] = state.removed[v];
+    delete state.removed[v];
+    saveState(state);
+    return { ok: true };
+  },
+
   /** The app's own output (docker logs), for the dashboard's Logs panel. */
   async logs(req) {
     const state = loadState();
@@ -591,6 +610,8 @@ export const ops = {
   async forget(req) {
     const state = loadState();
     int(req.vmid, 100, 999999999, "The ID");
+    // Keep what it was, so Bring back can make it again from a backup and the helper still knows the app.
+    if (state.managed[req.vmid]) state.removed[req.vmid] = { ...state.managed[req.vmid], removedAt: new Date().toISOString() };
     delete state.managed[req.vmid];
     saveState(state);
     return {};

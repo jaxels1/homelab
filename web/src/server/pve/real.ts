@@ -2,6 +2,7 @@ import "server-only";
 import type {
   Backup,
   BackupsView,
+  RemovedMachine,
   Nightly,
   ConsoleTicket,
   Disk,
@@ -35,7 +36,7 @@ import { parseUpid, taskTitle } from "@/lib/tasks";
 import { BRAND } from "@/lib/brand";
 import { guestId, hostnameFrom, parseGuestId, type Adapter } from "../adapter";
 import { HttpError, badRequest, conflict, notFound, unsupported } from "../errors";
-import { NIGHTLY_AT, NIGHTLY_ID, NIGHTLY_KEEP, hostFolders, nextVmids, nightlyFor, restoreBlocker, unprotected, type BackupJob } from "../backupjobs";
+import { NIGHTLY_AT, NIGHTLY_ID, NIGHTLY_KEEP, hostFolders, nameFromNotes, nextVmids, nightlyFor, parseBackupConfig, restoreBlocker, unprotected, type BackupJob } from "../backupjobs";
 import { loadConfig, saveConfig, type ProxmoxConn, type ShareDef } from "../config";
 import { PveClient, type SignedIn } from "./client";
 import * as power from "./power";
@@ -824,6 +825,156 @@ export class RealAdapter implements Adapter {
     }
   }
 
+  /**
+   * Every backup on every node's backup storage, once each (shared storage shows up on several nodes). Cached briefly:
+   * listing is slow on big backup stores.
+   */
+  private allBackups(): Promise<(Backup & { node: string; vmid: number; type: "qemu" | "lxc" })[]> {
+    return this.cached("allbackups", 30_000, async () => {
+      const ov = await this.overview();
+      const pools = ov.pools.filter((p) => p.active && p.content.includes("backup"));
+      type Raw = { volid: string; ctime?: number; size?: number; notes?: string; protected?: number | boolean; vmid?: number | string; subtype?: string };
+      const lists = await Promise.all(
+        pools.map((p) =>
+          this.client
+            .get<Raw[]>(`/nodes/${p.node}/storage/${encodeURIComponent(p.name)}/content`, { content: "backup" })
+            .then((items) => items.map((b) => ({ b, p })))
+            .catch(() => []),
+        ),
+      );
+      const seen = new Set<string>();
+      const out: (Backup & { node: string; vmid: number; type: "qemu" | "lxc" })[] = [];
+      for (const { b, p } of lists.flat()) {
+        if (seen.has(b.volid)) continue;
+        seen.add(b.volid);
+        const m = /vzdump-(lxc|qemu)-(\d+)-/.exec(b.volid) ?? /\/(ct|vm)\/(\d+)\//.exec(b.volid);
+        const vmid = Number(b.vmid ?? m?.[2]);
+        const kind = b.subtype ?? m?.[1];
+        if (!Number.isInteger(vmid) || !kind) continue;
+        out.push({
+          volid: b.volid,
+          storage: p.name,
+          node: p.node,
+          vmid,
+          type: kind === "qemu" || kind === "vm" ? "qemu" : "lxc",
+          time: b.ctime ?? 0,
+          size: b.size ?? 0,
+          notes: b.notes || undefined,
+          protected: !!b.protected,
+        });
+      }
+      return out.sort((a, b) => b.time - a.time);
+    });
+  }
+
+  /**
+   * The next free ID that no backup uses. Proxmox hands out the lowest free one, which can be a removed machine's; the
+   * new machine would then list (and could restore) the old one's backups.
+   */
+  private async freeId(): Promise<number> {
+    const used = new Set((await this.allBackups()).map((b) => b.vmid));
+    const first = Number(await this.client.get<string | number>("/cluster/nextid"));
+    // nextid with a vmid answers only when that ID is free.
+    const free = (id: number) => this.client.get("/cluster/nextid", { vmid: id }).then(() => true, () => false);
+    for (let id = first; id < first + 1000; id++) if (!used.has(id) && (id === first || (await free(id)))) return id;
+    throw conflict("Couldn't find a free ID.", "Type one in under Advanced.");
+  }
+
+  async removedMachines(): Promise<RemovedMachine[]> {
+    const [all, res] = await Promise.all([this.allBackups(), this.client.get<RawResource[]>("/cluster/resources", { type: "vm" })]);
+    // Every machine and template that exists, not just the ones the overview shows.
+    const live = new Set(res.map((r) => Number(r.vmid)));
+    const by = new Map<number, RemovedMachine>();
+    for (const b of all) {
+      if (live.has(b.vmid)) continue;
+      const m = by.get(b.vmid) ?? { vmid: b.vmid, node: b.node, type: b.type, name: "", backups: [] };
+      m.backups.push({ volid: b.volid, storage: b.storage, time: b.time, size: b.size, notes: b.notes, protected: b.protected });
+      m.name ||= nameFromNotes(b.notes) ?? "";
+      by.set(b.vmid, m);
+    }
+    return [...by.values()].map((m) => ({ ...m, name: m.name || `Machine ${m.vmid}` })).sort((a, b) => b.backups[0].time - a.backups[0].time);
+  }
+
+  async bringBack(volid: string): Promise<{ task: string; guest: string }> {
+    const c = this.client;
+    this.cache.delete("allbackups");
+    const m = (await this.removedMachines()).find((x) => x.backups.some((b) => b.volid === volid));
+    if (!m) throw notFound("That backup is gone, or its machine is back already.");
+    const b = m.backups.find((x) => x.volid === volid)!;
+    // The machine's settings as the backup saved them: its name, where its disk was, and any shared folders.
+    const cfg = parseBackupConfig(await c.get<string>(`/nodes/${m.node}/vzdump/extractconfig`, { volume: volid }).catch(() => ""));
+    const name = cfg.hostname || cfg.name || m.name;
+    const ref = { node: m.node, type: m.type, vmid: m.vmid };
+    const gid = guestId(ref);
+    if (restoring.has(gid)) throw conflict(`${name} is already coming back.`);
+    let storage: string | undefined;
+    if (m.type === "lxc") {
+      // Back where it was, or else the app storage with the most room on that node.
+      const ov = await this.overview();
+      const pools = ov.pools.filter((p) => p.node === m.node && p.active && p.content.includes("rootdir"));
+      const orig = (cfg.rootfs ?? "").split(":")[0];
+      storage = pools.find((p) => p.name === orig)?.name ?? [...pools].sort((x, y) => y.total - y.used - (x.total - x.used))[0]?.name;
+      if (!storage) throw badRequest(`${m.node} has no storage that can hold apps.`);
+    }
+    const folders = m.type === "lxc" ? hostFolders(cfg) : [];
+    const helper = m.type === "lxc" && this.helperReady(m.node);
+    if (folders.length && !helper)
+      throw badRequest(`${name} had a shared folder, which only Proxmox's root account can put back.`, "Bring it back in the Proxmox page, signed in as root.");
+    restoring.add(gid);
+
+    const jobId = `steroids:${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+    const job: Job = {
+      all: [],
+      detail: { id: jobId, node: m.node, type: "restore", target: gid, title: `Bring back ${name}`, user: this.conn.tokenId, start: Math.floor(Date.now() / 1000), status: "running", progress: 0, lines: [], next: 0 },
+    };
+    jobs.set(jobId, job);
+    const log = (t: string, p?: number) => {
+      job.all.push(t);
+      if (p != null) job.detail.progress = p;
+    };
+    const step = async (upid: string, what: string, timeoutMs?: number) => {
+      const exit = await c.waitTask(upid, (l) => log(`  ${l}`), timeoutMs);
+      if (exit !== "OK") throw new Error(`${what} failed: ${exit}`);
+    };
+    (async () => {
+      try {
+        log(`Bringing back ${name} from the copy of ${new Date(b.time * 1000).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}`, 0.1);
+        let done = false;
+        if (helper) {
+          // The helper does it for apps the dashboard made and removed (and knows them again afterwards).
+          await callHelper({ op: "bringBack", vmid: m.vmid, volid, storage }, (l) => log(`  ${l}`), 60 * 60 * 1000).then(
+            () => (done = true),
+            (e: Error) => {
+              const old = /Unknown request/.test(e.message);
+              if (!folders.length && (old || /removed by the dashboard/.test(e.message))) return; // the API can do this one
+              throw old ? new Error("This node's dashboard is older than Bring back. Press Update, then try again.") : e;
+            },
+          );
+        }
+        if (!done) {
+          const body = m.type === "lxc" ? { vmid: m.vmid, ostemplate: volid, restore: 1, storage } : { vmid: m.vmid, archive: volid };
+          await step(await c.post<string>(`/nodes/${m.node}/${m.type}`, body), "Bringing it back", 60 * 60 * 1000);
+        }
+        if (cfg.template !== "1") {
+          log(`Starting ${name}`, 0.9);
+          await step(await c.post<string>(`/nodes/${m.node}/${m.type}/${m.vmid}/status/start`), "Starting it");
+        }
+        job.detail.status = "ok";
+        log("TASK OK", 1);
+      } catch (e) {
+        job.detail.status = "error";
+        job.detail.exit = (e as Error).message;
+        log(`TASK ERROR: ${job.detail.exit}`);
+      } finally {
+        restoring.delete(gid);
+        this.cache.delete("allbackups");
+        job.detail.end = Math.floor(Date.now() / 1000);
+        job.detail.progress = 1;
+      }
+    })();
+    return { task: jobId, guest: gid };
+  }
+
   async restoreBackup(ref: GuestRef, volid: string): Promise<{ task: string }> {
     const c = this.client;
     // Only a backup this machine's own list shows: never an arbitrary volume, never another machine's copy.
@@ -924,6 +1075,7 @@ export class RealAdapter implements Adapter {
     if (exit !== "OK") throw new HttpError(502, `Deleting it failed: ${exit}`);
     const id = guestId(ref);
     this.ipCache.delete(id);
+    this.cache.delete("allbackups");
     if (this.helperReady()) await callHelper({ op: "forget", vmid: ref.vmid }).catch(() => {});
     await saveConfig((cf) => {
       delete cf.launchers[id];
@@ -983,7 +1135,7 @@ export class RealAdapter implements Adapter {
     const content = app.kind === "vm-iso" ? "images" : "rootdir";
     const [resources, nextId, version] = await Promise.all([
       this.client.get<RawResource[]>("/cluster/resources"),
-      this.client.get<string | number>("/cluster/nextid"),
+      this.freeId(),
       this.pveVersion(),
     ]);
     const nodes = resources.filter((r) => r.type === "node" && r.status === "online");
@@ -1043,12 +1195,14 @@ export class RealAdapter implements Adapter {
     if (req.isoUrl && !/^https:\/\/\S+\.iso(\?\S*)?$/i.test(req.isoUrl)) throw badRequest("Paste a direct https link that ends in .iso.");
     if (req.dataDiskGB !== undefined && (!Number.isInteger(req.dataDiskGB) || req.dataDiskGB < 1 || req.dataDiskGB > 65536)) throw badRequest("Give the disk for files at least 1 GB.");
 
-    const vmid = req.vmid ?? Number(await this.client.get<string>("/cluster/nextid"));
+    const vmid = req.vmid ?? (await this.freeId());
     try {
       await this.client.get("/cluster/nextid", { vmid });
     } catch {
       throw conflict(`ID ${vmid} is taken. Leave it empty to use the next free one.`);
     }
+    if (req.vmid && (await this.allBackups()).some((b) => b.vmid === vmid))
+      throw conflict(`ID ${vmid} still has backups of a removed machine. Leave it empty to use the next free one.`);
     const type = app.kind === "vm-iso" ? "qemu" : "lxc";
     const gid = guestId({ node: req.node, type, vmid });
     const jobId = `steroids:${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
