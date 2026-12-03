@@ -11,6 +11,7 @@ import type {
   Share,
   StorageView,
   TaskDetail,
+  UpdatesView,
   WifiNetwork,
 } from "@/lib/types";
 
@@ -35,6 +36,11 @@ export interface Adapter {
   wifiScan(node: string): Promise<WifiNetwork[]>;
   wifiConnect(node: string, ssid: string, password: string): Promise<{ address: string }>;
   setProfile(profile: Profile): Promise<void>;
+  /** Updates found by the last check (dashboard and app-store apps). */
+  updates(): Promise<UpdatesView>;
+  checkUpdates(): Promise<UpdatesView>;
+  /** Install the chosen updates (ids from UpdatesView) one after another, as one task. */
+  applyUpdates(ids: string[]): Promise<{ task: string }>;
 }
 
 export const guestId = (r: GuestRef) => `${r.node}/${r.type}/${r.vmid}`;

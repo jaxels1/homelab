@@ -14,7 +14,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const web = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
 const flag = (f) => args.includes(f);
-const host = args.find((a) => !a.startsWith("--"));
+const host = args.find((a, i) => !a.startsWith("--") && args[i - 1] !== "--version");
 const bundleOnly = flag("--bundle-only");
 
 if (!host && !bundleOnly) {
@@ -76,6 +76,10 @@ const block = /DASHBOARD_PRIVS = \[([\s\S]*?)\]/.exec(access)?.[1] ?? "";
 const privs = [...block.matchAll(/"([A-Za-z.]+)"/g)].map((m) => m[1]);
 if (privs.length < 5) throw new Error("Couldn't read DASHBOARD_PRIVS from src/lib/access.ts.");
 writeFileSync(path.join(stage, "privs.txt"), privs.join(",") + "\n");
+
+// Which release this is, so the dashboard can tell when a newer one is out. "dev" for builds deployed from a PC.
+const version = args.find((a, i) => args[i - 1] === "--version") ?? "dev";
+writeFileSync(path.join(stage, "version.txt"), version + "\n");
 
 // What the root helper may run inside each app's container. Node strips the TypeScript types itself.
 const { helperCatalog } = await import(pathToFileURL(path.join(web, "src", "lib", "catalog.ts")).href);

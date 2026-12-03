@@ -1,9 +1,9 @@
 "use client";
 
-import { Database, House, LayoutGrid, ListChecks, Search, Server, Settings, WifiOff, X } from "lucide-react";
+import { Database, House, LayoutGrid, ListChecks, RefreshCw, Search, Server, Settings, WifiOff, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { setWarm } from "@/client/metal";
 import { useLive } from "@/client/store";
 import { BRAND } from "@/lib/brand";
@@ -12,6 +12,7 @@ import { Backdrop, Logo } from "./chrome";
 import { GuestSheet } from "./guest";
 import { Palette } from "./palette";
 import { ActivitySheet } from "./tasks";
+import { UpdatesSheet } from "./updates";
 
 const NAV = [
   { href: "/", label: "Home", icon: House },
@@ -90,6 +91,8 @@ function Header({ path }: { path: string }) {
   const cluster = useLive((s) => s.overview?.nodes[0]?.name ?? s.overview?.cluster);
   const running = useLive((s) => s.overview?.tasks.filter((t) => t.status === "running").length ?? 0);
   const powerProfile = useLive((s) => !!s.overview?.capabilities.powerProfile);
+  const pendingUpdates = useLive((s) => s.overview?.pendingUpdates ?? 0);
+  const [updatesOpen, setUpdatesOpen] = useState(false);
   const title = TITLES[Object.keys(TITLES).find((k) => isCurrent(path, k) && k !== "/") ?? "/"] ?? "Home";
   return (
     <header className="hd">
@@ -101,6 +104,14 @@ function Header({ path }: { path: string }) {
         Search apps, machines or settings
         <span className="kbd">Ctrl K</span>
       </button>
+      {pendingUpdates > 0 && (
+        <button type="button" className="btn pri sm updbtn" onClick={() => setUpdatesOpen(true)} aria-label={`Updates, ${pendingUpdates} available`}>
+          <RefreshCw size={14} />
+          Update
+          <span className="count">{pendingUpdates}</span>
+        </button>
+      )}
+      <UpdatesSheet open={updatesOpen} onClose={() => setUpdatesOpen(false)} />
       <button type="button" className="iconbtn actbtn" onClick={() => useLive.getState().openActivity()} aria-label={running ? `Activity, ${running} running` : "Activity"} title="Activity">
         <ListChecks size={18} strokeWidth={1.75} />
         {running > 0 && <span className="count">{running}</span>}

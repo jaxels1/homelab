@@ -23,6 +23,8 @@ import type {
   Task,
   TaskDetail,
   WifiNetwork,
+  UpdatesView,
+  UpdateItem,
 } from "@/lib/types";
 import { CATALOG_BY_ID, appUrl, type CatalogApp } from "@/lib/catalog";
 import { taskTitle } from "@/lib/tasks";
@@ -423,6 +425,45 @@ export class DemoLab implements Adapter {
     return n;
   }
 
+  // A newer dashboard and a newer Jellyfin image, so the Updates button has something to show.
+  private updateItems: UpdateItem[] = [
+    { id: "dashboard", kind: "dashboard", name: "Dashboard", detail: "v0.1.2 to v0.2.0" },
+    { id: "pve-home/lxc/104", kind: "app", name: "Jellyfin", detail: "New version of Jellyfin" },
+  ];
+  private updatesCheckedAt = Date.now();
+
+  async updates(): Promise<UpdatesView> {
+    return { items: this.updateItems, checkedAt: this.updatesCheckedAt, checking: false };
+  }
+
+  async checkUpdates(): Promise<UpdatesView> {
+    this.updatesCheckedAt = Date.now();
+    return this.updates();
+  }
+
+  async applyUpdates(ids: string[]): Promise<{ task: string }> {
+    this.tick();
+    const picked = this.updateItems.filter((i) => ids.includes(i.id));
+    if (!picked.length) throw badRequest("Pick at least one thing to update.");
+    const steps: [number, string, number?][] = [];
+    picked.forEach((p, i) => {
+      const base = i * 4000;
+      steps.push([base + 300, `${p.name}: ${p.detail}`, (i + 0.1) / picked.length]);
+      steps.push([base + 2500, p.kind === "app" ? "  Pulling the new image" : "  Downloading the new version", (i + 0.6) / picked.length]);
+      steps.push([base + 3800, "  Updated.", (i + 1) / picked.length]);
+    });
+    const st = this.startTask({
+      node: "pve-home",
+      type: "update",
+      title: picked.length === 1 ? `Update ${picked[0].name}` : `Update ${picked.length} items`,
+      steps,
+      onDone: () => {
+        this.updateItems = this.updateItems.filter((i) => !ids.includes(i.id));
+      },
+    });
+    return { task: st.task.id };
+  }
+
   private startTask(opts: {
     node: string;
     type: string;
@@ -485,6 +526,7 @@ export class DemoLab implements Adapter {
       ],
       capabilities: { powerProfile: true, wifi: true, oci: true, sensors: true, console: false, oneClick: true },
       profile: this.profile,
+      pendingUpdates: this.updateItems.length,
       ts: this.nowSec(),
     };
   }

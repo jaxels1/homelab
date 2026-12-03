@@ -182,7 +182,25 @@ export interface Overview {
   updates: { node: string; count: number; pve?: string }[];
   capabilities: Capabilities;
   profile: Profile;
+  /** Dashboard and app updates waiting to be installed (the Updates button shows only when this is above 0). */
+  pendingUpdates?: number;
   ts: number;
+}
+
+/** Something that can be updated from the dashboard: the dashboard itself, or an app the store installed. */
+export interface UpdateItem {
+  id: string;
+  kind: "dashboard" | "app";
+  name: string;
+  detail: string;
+}
+
+export interface UpdatesView {
+  items: UpdateItem[];
+  checkedAt?: number;
+  checking: boolean;
+  /** Why updates can't be checked here, such as a copy running on a PC. */
+  unavailable?: string;
 }
 
 export interface RrdPoint {

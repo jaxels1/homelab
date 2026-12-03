@@ -19,6 +19,30 @@ const ok = {
   bridge: "vmbr0",
 };
 
+describe("updates", () => {
+  it("compares release versions", async () => {
+    const { isNewer } = await import("./pve/updates");
+    expect(isNewer("v0.2.0", "v0.1.9")).toBe(true);
+    expect(isNewer("v0.1.10", "v0.1.9")).toBe(true);
+    expect(isNewer("v0.1.2", "v0.1.2")).toBe(false);
+    expect(isNewer("v0.1.1", "v0.1.2")).toBe(false);
+    expect(isNewer("v0.1.2", "dev")).toBe(true);
+    expect(isNewer("nonsense", "v0.1.0")).toBe(false);
+  });
+
+  it("keeps an app's data and settings when it updates, and rolls back if the new one fails", () => {
+    const up = catalog.pihole.update!;
+    expect(up).toContain("--volumes-from pihole-old");
+    expect(up).toContain("grep -E '^(FTLCONF_webserver_api_password)='");
+    expect(up).toContain("--env-file /root/.app-env");
+    expect(up).toContain("-p {{WEB_PORT}}:80");
+    expect(up).toMatch(/else echo 'The new version did not start.*docker rename pihole-old pihole; docker start pihole/);
+    expect(catalog.valheim.update).toContain("^(SERVER_NAME|WORLD_NAME|SERVER_PASS|SERVER_PASS)=");
+    expect(catalog.immich.update).toContain("cd /opt/immich && docker compose pull && docker compose up -d");
+    expect(catalog.filebrowser.check).toContain("echo UPDATE");
+  });
+});
+
 describe("chosen passwords", () => {
   const h = helper as unknown as { checkPassword: (pw: unknown, app: unknown) => string | undefined };
   it("reads the password from a file inside the container, never from the command", () => {

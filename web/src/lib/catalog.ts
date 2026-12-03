@@ -502,6 +502,46 @@ export function dockerSetup(app: CatalogApp, webPort?: number | string, opts: { 
   return `curl -fsSL https://get.docker.com | sh && PW=$(cat /root/.app-password) && rm -f /root/.app-password && ${parts.join(" ")}`;
 }
 
+/** Prints UPDATE when a newer app image is out (and already downloaded, so the update itself is quick), else CURRENT. */
+export function checkCommand(app: CatalogApp): string | undefined {
+  if (app.kind === "oci" && app.image) {
+    return `docker pull -q ${app.image} >/dev/null 2>&1; if [ "$(docker inspect -f '{{.Image}}' ${app.id})" = "$(docker image inspect -f '{{.Id}}' ${app.image})" ]; then echo CURRENT; else echo UPDATE; fi`;
+  }
+  const dir = composeDir(app);
+  if (!dir) return undefined;
+  return `cd ${dir} && docker compose pull -q >/dev/null 2>&1; for c in $(docker compose ps -q); do i=$(docker inspect -f '{{.Config.Image}}' $c); if [ "$(docker inspect -f '{{.Image}}' $c)" != "$(docker image inspect -f '{{.Id}}' $i)" ]; then echo UPDATE; exit 0; fi; done; echo CURRENT`;
+}
+
+/**
+ * Replaces the app with the newer image and keeps its data: the old container's volumes and its own settings
+ * (the catalog's variables, including a chosen password) carry over. If the new one won't start, the old one comes back.
+ */
+export function updateCommand(app: CatalogApp): string | undefined {
+  if (app.kind === "oci" && app.image) {
+    const n = app.id;
+    const keys = [...Object.keys(app.env ?? {}), ...(app.password?.env ?? [])];
+    const keepEnv = keys.length
+      ? `docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' ${n} | grep -E '^(${keys.join("|")})=' > /root/.app-env || true`
+      : ": > /root/.app-env";
+    const ports = app.ports.map((p) => {
+      const outside = app.web && p.port === app.web.port ? "{{WEB_PORT}}" : p.port;
+      return `-p ${outside}:${p.port}${p.protocol === "udp" ? "/udp" : ""}`;
+    });
+    const run = ["docker run -d", `--name ${n}`, "--restart unless-stopped", ...ports, "--env-file /root/.app-env", `--volumes-from ${n}-old`, ...(app.dockerArgs ? [app.dockerArgs] : []), app.image].join(" ");
+    return [
+      `docker pull -q ${app.image} >/dev/null`,
+      `if [ "$(docker inspect -f '{{.Image}}' ${n})" = "$(docker image inspect -f '{{.Id}}' ${app.image})" ]; then echo 'Already up to date.'; exit 0; fi`,
+      keepEnv,
+      `docker stop ${n} >/dev/null && docker rename ${n} ${n}-old`,
+      `if ${run}; then docker rm ${n}-old >/dev/null; rm -f /root/.app-env; docker image prune -f >/dev/null; echo 'Updated.'; else echo 'The new version did not start, so the old one is back.'; docker rm -f ${n} >/dev/null 2>&1; docker rename ${n}-old ${n}; docker start ${n} >/dev/null; rm -f /root/.app-env; exit 1; fi`,
+    ].join("; ");
+  }
+  const dir = composeDir(app);
+  return dir ? `cd ${dir} && docker compose pull && docker compose up -d && docker image prune -f >/dev/null && echo Updated.` : undefined;
+}
+
+const composeDir = (app: CatalogApp) => (app.kind === "compose" ? /cd (\/opt\/[A-Za-z0-9_-]+)/.exec(app.setup ?? "")?.[1] : undefined);
+
 /** The app's own output, for the Logs panel. */
 export function logsCommand(app: CatalogApp): string {
   if (app.kind === "oci") return `docker logs --tail 200 ${app.id} 2>&1`;
@@ -528,6 +568,8 @@ export interface HelperApp {
   setupWithPassword?: string;
   passwordMin?: number;
   logs: string;
+  check?: string;
+  update?: string;
 }
 
 export function helperCatalog(): Record<string, HelperApp> {
@@ -536,7 +578,7 @@ export function helperCatalog(): Record<string, HelperApp> {
     if (app.kind === "vm-iso") continue;
     const inside = app.kind === "oci" ? dockerSetup(app, "{{WEB_PORT}}") : (app.setup ?? "");
     if (!inside) continue;
-    out[app.id] = { name: app.name, dataPath: app.dataPath, webPort: app.web?.port, setup: `${PREPARE} && ${inside}`, logs: logsCommand(app) };
+    out[app.id] = { name: app.name, dataPath: app.dataPath, webPort: app.web?.port, setup: `${PREPARE} && ${inside}`, logs: logsCommand(app), check: checkCommand(app), update: updateCommand(app) };
     if (app.password && app.kind === "oci") {
       out[app.id].setupWithPassword = `${PREPARE} && ${dockerSetup(app, "{{WEB_PORT}}", { password: true })}`;
       out[app.id].passwordMin = app.password.min;

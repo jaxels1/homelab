@@ -19,8 +19,10 @@ import type {
   StorageView,
   Task,
   TaskDetail,
+  UpdatesView,
   WifiNetwork,
 } from "@/lib/types";
+import * as appUpdates from "./updates";
 import { CATALOG_BY_ID, PREPARE, appUrl, dockerSetup, guessApp, type CatalogApp } from "@/lib/catalog";
 import { callHelper, helperAvailable } from "./helper";
 import { parseUpid, taskTitle } from "@/lib/tasks";
@@ -298,6 +300,7 @@ export class RealAdapter implements Adapter {
       updates,
       capabilities: { powerProfile: canPower, wifi: false, oci: versionAtLeast(version, 9, 1), sensors: false, console: true, oneClick: this.helperReady() },
       profile,
+      pendingUpdates: this.helperReady() ? (appUpdates.schedule(this.localNode()), appUpdates.pendingCount()) : 0,
       ts: Math.floor(now),
     };
   }
@@ -539,6 +542,76 @@ export class RealAdapter implements Adapter {
     if (!power.isLocalHost(this.conn.host) || !(await power.available()))
       throw unsupported("Quiet and Performance work when the dashboard is installed on the Proxmox node itself.", "Install it on the node with npm run deploy. See HANDOFF.md.");
     await power.set(profile);
+  }
+
+  /* -------------------------------------------------------------- updates */
+
+  private localNode() {
+    return os.hostname().split(".")[0];
+  }
+
+  private noUpdatesHere(): UpdatesView {
+    return {
+      items: [],
+      checking: false,
+      unavailable: "Updates run when the dashboard is installed on the Proxmox node. To update that copy, paste the install line in the Proxmox shell again.",
+    };
+  }
+
+  async updates(): Promise<UpdatesView> {
+    return this.helperReady() ? appUpdates.view() : this.noUpdatesHere();
+  }
+
+  async checkUpdates(): Promise<UpdatesView> {
+    return this.helperReady() ? appUpdates.check(this.localNode()) : this.noUpdatesHere();
+  }
+
+  async applyUpdates(ids: string[]): Promise<{ task: string }> {
+    if (!this.helperReady()) throw unsupported(this.noUpdatesHere().unavailable!);
+    const known = appUpdates.view().items;
+    const picked = known.filter((i) => ids.includes(i.id));
+    if (!picked.length) throw badRequest("Pick at least one thing to update.");
+    const node = this.localNode();
+    const jobId = `steroids:${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+    const job: Job = {
+      all: [],
+      detail: { id: jobId, node, type: "update", title: picked.length === 1 ? `Update ${picked[0].name}` : `Update ${picked.length} items`, user: this.conn.tokenId, start: Math.floor(Date.now() / 1000), status: "running", progress: 0, lines: [], next: 0 },
+    };
+    jobs.set(jobId, job);
+    const log = (t: string, p?: number) => {
+      job.all.push(t);
+      if (p != null) job.detail.progress = p;
+    };
+    // Apps first, the dashboard last, because updating the dashboard restarts it.
+    const order = [...picked.filter((i) => i.kind === "app"), ...picked.filter((i) => i.kind === "dashboard")];
+    (async () => {
+      const failed: string[] = [];
+      for (const [n, item] of order.entries()) {
+        log(`${item.name}: ${item.detail}`, n / order.length);
+        try {
+          if (item.kind === "app") {
+            await callHelper({ op: "updateApp", vmid: parseGuestId(item.id)!.vmid }, (l) => log(l), 30 * 60 * 1000);
+          } else {
+            await callHelper({ op: "selfUpdate" }, (l) => log(l));
+          }
+          appUpdates.drop(item.id);
+        } catch (e) {
+          failed.push(item.name);
+          log(`  ${(e as Error).message}`);
+        }
+      }
+      job.detail.end = Math.floor(Date.now() / 1000);
+      job.detail.progress = 1;
+      if (failed.length) {
+        job.detail.status = "error";
+        job.detail.exit = `Couldn't update ${failed.join(", ")}.`;
+        log(`TASK ERROR: ${job.detail.exit}`);
+      } else {
+        job.detail.status = "ok";
+        log("TASK OK");
+      }
+    })();
+    return { task: jobId };
   }
 
   /* -------------------------------------------------------------- writes */

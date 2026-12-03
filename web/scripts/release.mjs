@@ -15,7 +15,7 @@ if (!tag || !/^v\d+\.\d+\.\d+$/.test(tag)) {
   process.exit(1);
 }
 
-execFileSync(process.execPath, [path.join(web, "scripts", "deploy.mjs"), "--bundle-only"], { cwd: web, stdio: "inherit" });
+execFileSync(process.execPath, [path.join(web, "scripts", "deploy.mjs"), "--bundle-only", "--version", tag], { cwd: web, stdio: "inherit" });
 
 const dist = path.join(web, "dist");
 const tgz = path.join(dist, "pve-dashboard.tgz");

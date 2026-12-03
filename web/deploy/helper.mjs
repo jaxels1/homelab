@@ -26,6 +26,8 @@ const SOCK = path.join(SOCK_DIR, "helper.sock");
 const STATE_DIR = process.env.STATE_DIRECTORY || "/var/lib/pve-dashboard-helper";
 const REGISTRY = path.join(STATE_DIR, "managed.json");
 const NODE = os.hostname().split(".")[0];
+// Where the dashboard's own updates come from. Fixed here so nothing the dashboard sends can change it.
+const RELEASES = "https://github.com/jaxels1/homelab/releases/latest/download";
 // Unprivileged containers map root inside to 100000 on the host.
 const CT_ROOT_UID = 100000;
 
@@ -185,7 +187,7 @@ const ops = {
 
     log(`Creating container ${vmid}`);
     await run("pct", args, (l) => log(`  ${l}`));
-    state.managed[vmid] = { appId: req.appId, hostname: req.hostname, at: new Date().toISOString() };
+    state.managed[vmid] = { appId: req.appId, hostname: req.hostname, webPort, at: new Date().toISOString() };
     saveState(state);
 
     try {
@@ -271,6 +273,45 @@ const ops = {
     need(app?.logs, "This app has no logs to show.");
     const out = await run("pct", ["exec", String(req.vmid), "--", "bash", "-c", app.logs], null, { timeoutMs: 30000 });
     return { text: out.slice(-200_000) };
+  },
+
+  /** The containers the helper created, for update checks. */
+  async managed() {
+    const state = loadState();
+    return { apps: Object.entries(state.managed).map(([vmid, m]) => ({ vmid: Number(vmid), appId: m.appId, hostname: m.hostname })) };
+  },
+
+  /** Whether a newer version of an app is out. Downloads it if so, which makes the update itself quick. */
+  async checkApp(req) {
+    const state = loadState();
+    managedOrRefuse(state, req.vmid);
+    const app = loadCatalog()[state.managed[req.vmid].appId];
+    if (!app?.check) return { update: false, unsupported: true };
+    const out = await run("pct", ["exec", String(req.vmid), "--", "bash", "-c", app.check], null, { timeoutMs: 10 * 60 * 1000 });
+    return { update: /UPDATE\s*$/.test(out.trim()) };
+  },
+
+  /** Move an app to the newest version of its image, keeping its data and settings. */
+  async updateApp(req, log) {
+    const state = loadState();
+    managedOrRefuse(state, req.vmid);
+    const m = state.managed[req.vmid];
+    const app = loadCatalog()[m.appId];
+    need(app?.update, "This app can't be updated from the dashboard.");
+    const script = app.update.replaceAll("{{WEB_PORT}}", String(m.webPort ?? app.webPort ?? 80));
+    log(`Updating ${app.name}`);
+    await run("pct", ["exec", String(req.vmid), "--", "bash", "-c", script], (l) => log(`  ${l}`));
+    return {};
+  },
+
+  /**
+   * Update the dashboard itself from the project's own GitHub releases. Runs as a separate systemd job, because the
+   * installer restarts this helper and the dashboard.
+   */
+  async selfUpdate(_req, log) {
+    log("Downloading and installing the new version. The dashboard restarts when it's done.");
+    await run("systemd-run", ["--unit", `pve-dashboard-update-${Date.now()}`, "--collect", "--quiet", "bash", "-c", `curl -fsSL ${RELEASES}/install.sh | bash`]);
+    return {};
   },
 
   /** Forget a container after the dashboard deleted it, so a later container with the same ID isn't trusted. */
