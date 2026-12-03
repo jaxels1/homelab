@@ -33,6 +33,10 @@ describe("insights", () => {
     const list = insights(calm);
     expect(list).toHaveLength(1);
     expect(list[0].id).toBe("calm");
+    // No backup has run, so it mustn't claim one went through.
+    expect(list[0].text).not.toMatch(/backup/);
+    const okNight = { id: "UPID:x", node: "pve-home", type: "vzdump", title: "Scheduled backup", user: "root@pam", start: 1, end: 2, status: "ok" as const };
+    expect(insights({ ...calm, tasks: [okNight] })[0].text).toMatch(/last backup went through/);
   });
 
   it("names apps that no nightly backup covers and opens the first", async () => {

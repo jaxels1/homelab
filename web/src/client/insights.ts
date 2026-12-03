@@ -71,7 +71,9 @@ export function insights(ov: Overview): Insight[] {
   }
   if (!out.length) {
     const run = ov.guests.filter((g) => g.status === "running").length;
-    out.push({ id: "calm", text: `All quiet. ${plural(run, "machine")} running, every disk healthy and the last backup went through.` });
+    // Only mention backups when there's one to speak of: a node that never backed up shouldn't hear it "went through".
+    const last = backups[0]?.status === "ok";
+    out.push({ id: "calm", text: last ? `All quiet. ${plural(run, "machine")} running, every disk healthy and the last backup went through.` : `All quiet. ${plural(run, "machine")} running and every disk healthy.` });
   }
   return out;
 }
