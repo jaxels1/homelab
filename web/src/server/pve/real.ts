@@ -21,7 +21,7 @@ import type {
   TaskDetail,
   WifiNetwork,
 } from "@/lib/types";
-import { CATALOG_BY_ID, appUrl, guessApp, type CatalogApp } from "@/lib/catalog";
+import { CATALOG_BY_ID, WAIT_FOR_NETWORK, appUrl, dockerSetup, guessApp, type CatalogApp } from "@/lib/catalog";
 import { parseUpid, taskTitle } from "@/lib/tasks";
 import { BRAND } from "@/lib/brand";
 import { guestId, hostnameFrom, parseGuestId, type Adapter } from "../adapter";
@@ -675,7 +675,6 @@ export class RealAdapter implements Adapter {
     const tags = `steroids;app-${app.id}`;
     const description = `Installed by ${BRAND.name}: ${app.name}. ${app.website}`;
     const sub = (p: number) => (t: string) => log(`  ${t}`, p);
-    const version = await this.pveVersion();
 
     if (app.kind === "vm-iso") {
       let iso = req.iso;
@@ -718,29 +717,14 @@ export class RealAdapter implements Adapter {
       return { guest: gid, consoleUrl };
     }
 
-    // Containers: an OCI app image on 9.1+, otherwise Debian plus a finishing command.
-    const useOci = app.kind === "oci" && versionAtLeast(version, 9, 1);
+    // Containers: always a plain Debian container, with Docker inside running the app (see dockerSetup).
+    // Proxmox's own OCI app containers are still a preview and many images stop right after starting there.
     const tmplStores = await c.get<{ storage: string }[]>(`/nodes/${node}/storage`, { content: "vztmpl", enabled: 1 });
     const tmplStore = tmplStores.find((s) => s.storage === "local")?.storage ?? tmplStores[0]?.storage;
     if (!tmplStore) throw badRequest(`${node} has no storage that can hold container templates. Enable “Container template” on the local storage.`);
 
     let ostemplate: string;
-    if (useOci) {
-      log(`Pulling ${app.image} into ${tmplStore}`, 0.05);
-      const before = new Set((await c.get<{ volid: string }[]>(`/nodes/${node}/storage/${tmplStore}/content`, { content: "vztmpl" })).map((v) => v.volid));
-      const upid = await c.post<string>(`/nodes/${node}/storage/${tmplStore}/oci-registry-pull`, { reference: app.image });
-      const exit = await c.waitTask(upid, sub(0.4));
-      if (exit !== "OK") throw new HttpError(502, `Pulling the app image failed: ${exit}`);
-      const after = await c.get<{ volid: string; ctime?: number }[]>(`/nodes/${node}/storage/${tmplStore}/content`, { content: "vztmpl" });
-      const repo = (app.image ?? "").split("/").pop()!.split(":")[0].toLowerCase();
-      const fresh = after.filter((v) => !before.has(v.volid));
-      const pick =
-        fresh.find((v) => v.volid.toLowerCase().includes(repo)) ??
-        fresh[0] ??
-        after.filter((v) => v.volid.toLowerCase().includes(repo)).sort((a, b) => (b.ctime ?? 0) - (a.ctime ?? 0))[0];
-      if (!pick) throw new HttpError(502, "The image downloaded, but its template file couldn't be found in storage.");
-      ostemplate = pick.volid;
-    } else {
+    {
       const apl = await c.get<{ template: string; package?: string; os?: string }[]>(`/nodes/${node}/aplinfo`);
       const debian = apl
         .filter((a) => /^debian-1[2-9]-standard_/.test(a.template))
@@ -776,18 +760,20 @@ export class RealAdapter implements Adapter {
       description,
     };
     const rootSet: string[] = [];
-    if (!useOci) rootSet.push("--features nesting=1,keyctl=1");
+    rootSet.push("--features nesting=1,keyctl=1");
     if (share) rootSet.push(`--mp0 ${share.hostPath},mp=${req.share!.path}`);
     const upid = await c.post<string>(`/nodes/${node}/lxc`, createParams);
     const exit = await c.waitTask(upid, sub(0.65));
     if (exit !== "OK") throw new HttpError(502, `Creating the container failed: ${exit}`);
 
-    if (useOci && app.env) log(`This app reads settings from environment variables: ${Object.entries(app.env).map(([k, v]) => `${k}=${v}`).join(", ")}. Add them under the container's Options if it doesn't start.`);
-
     log(`Starting ${req.name}`, 0.75);
     const s = await c.post<string>(`/nodes/${node}/lxc/${vmid}/status/start`);
     const sx = await c.waitTask(s, sub(0.8));
     if (sx !== "OK") throw new HttpError(502, `Starting the container failed: ${sx}`);
+    // Proxmox reports a start as OK even when the container stops a moment later.
+    await new Promise((r) => setTimeout(r, 3000));
+    const st = await c.get<{ status: string }>(`/nodes/${node}/lxc/${vmid}/status/current`).catch(() => null);
+    if (st && st.status !== "running") throw new HttpError(502, `${req.name} started and then stopped right away.`, "Open its Logs, or start it from the Proxmox page to see the error.");
 
     log("Waiting for an address", 0.85);
     let ip: string | undefined;
@@ -803,17 +789,14 @@ export class RealAdapter implements Adapter {
     const url = appUrl(app, ip, req.webPort);
     if (url) await this.setLauncher(parseGuestId(gid)!, url);
 
-    const steps = [
-      ...(rootSet.length ? [`pct set ${vmid} ${rootSet.join(" ")}`, `pct reboot ${vmid}`] : []),
-      ...(!useOci ? [`pct exec ${vmid} -- bash -c ${JSON.stringify(app.setup ?? "apt-get update")}`] : []),
-    ];
-    if (steps.length) {
-      const finishCommand = steps.join(" && ");
-      log(`One step left. In the Proxmox shell, run: ${finishCommand}`, 1);
-      return { guest: gid, url, finishCommand };
-    }
-    log(url ? `Ready at ${url}` : `${app.name} is running.`, 1);
-    return { guest: gid, url };
+    const inside = app.kind === "oci" ? dockerSetup(app, req.webPort) : (app.setup ?? "apt-get update");
+    const finishCommand = [
+      `pct set ${vmid} ${rootSet.join(" ")}`,
+      `pct reboot ${vmid}`,
+      `pct exec ${vmid} -- bash -c ${JSON.stringify(`${WAIT_FOR_NETWORK} && ${inside}`)}`,
+    ].join(" && ");
+    log(`One step left. In the Proxmox shell, run: ${finishCommand}`, 1);
+    return { guest: gid, url, finishCommand };
   }
 }
 

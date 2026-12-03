@@ -79,6 +79,19 @@ describe("CPU power modes", () => {
   });
 });
 
+describe("app setup inside a Debian container", () => {
+  it("runs the image with Docker and survives being pasted into a root shell", async () => {
+    const { CATALOG, CATALOG_BY_ID, dockerSetup } = await import("@/lib/catalog");
+    const fb = dockerSetup(CATALOG_BY_ID.filebrowser, 8080);
+    expect(fb).toContain("get.docker.com | sh");
+    expect(fb).toContain("-p 8080:80 ");
+    expect(fb).toContain("-v /srv:/srv");
+    expect(fb).toMatch(/docker\.io\/filebrowser\/filebrowser:latest$/);
+    expect(dockerSetup(CATALOG_BY_ID["minecraft-bedrock"])).toContain("-p 19132:19132/udp -e EULA=TRUE");
+    for (const a of CATALOG.filter((x) => x.kind === "oci")) expect(dockerSetup(a), a.id).not.toMatch(/[$"`\\]/);
+  });
+});
+
 describe("dashboard role", () => {
   it("can download app images (Proxmox checks Sys.AccessNetwork for that)", () => {
     expect(DASHBOARD_PRIVS).toContain("Sys.AccessNetwork");

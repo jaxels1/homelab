@@ -43,6 +43,8 @@ export interface CatalogApp {
   /** Folder inside the app that makes sense to back with a shared folder. */
   dataPath?: string;
   env?: Record<string, string>;
+  /** Extra `docker run` flags an `oci` app needs, such as capabilities. */
+  dockerArgs?: string;
   /** One plain sentence shown before install when something needs attention. */
   note?: string;
   website: string;
@@ -144,6 +146,7 @@ export const CATALOG: CatalogApp[] = [
     web: { port: 80, scheme: "http" },
     resources: { light: r(1, 256, 2), standard: r(1, 512, 4), heavy: r(2, 1024, 8) },
     dataPath: "/srv",
+    note: "Newer versions make a random first password. Open Logs after install to copy it; the user name is admin.",
     website: "https://filebrowser.org",
     featured: true,
   },
@@ -286,6 +289,7 @@ export const CATALOG: CatalogApp[] = [
     ],
     web: { port: 51821, scheme: "http" },
     resources: { light: r(1, 256, 2), standard: r(1, 512, 2), heavy: r(2, 512, 4) },
+    dockerArgs: "--cap-add NET_ADMIN --cap-add SYS_MODULE --sysctl net.ipv4.ip_forward=1 --sysctl net.ipv4.conf.all.src_valid_mark=1",
     note: "Forward UDP port 51820 on your router to this app's address so devices can connect from outside.",
     website: "https://github.com/wg-easy/wg-easy",
   },
@@ -454,6 +458,34 @@ export const CATALOG: CatalogApp[] = [
 ];
 
 export const CATALOG_BY_ID: Record<string, CatalogApp> = Object.fromEntries(CATALOG.map((a) => [a.id, a]));
+
+/**
+ * The shell that sets up an app inside a fresh Debian container: wait for the network, then install Docker and run the
+ * app's image with its ports published. Used for `oci` apps, because Proxmox's own app containers are still a preview
+ * and many images stop right after starting there. No $, quotes or backticks, since it is pasted into a root shell
+ * inside double quotes.
+ */
+export function dockerSetup(app: CatalogApp, webPort?: number): string {
+  if (!app.image) return "";
+  const ports = app.ports.map((p) => {
+    const outside = app.web && p.port === app.web.port && webPort ? webPort : p.port;
+    return `-p ${outside}:${p.port}${p.protocol === "udp" ? "/udp" : ""}`;
+  });
+  const parts = [
+    "docker run -d",
+    `--name ${app.id}`,
+    "--restart unless-stopped",
+    ...ports,
+    ...Object.entries(app.env ?? {}).map(([k, v]) => `-e ${k}=${v}`),
+    ...(app.dataPath ? [`-v ${app.dataPath}:${app.dataPath}`] : []),
+    ...(app.dockerArgs ? [app.dockerArgs] : []),
+    app.image,
+  ];
+  return `curl -fsSL https://get.docker.com | sh && ${parts.join(" ")}`;
+}
+
+/** Waits up to 90 seconds for the container's network before the setup downloads anything. */
+export const WAIT_FOR_NETWORK = "timeout 90 sh -c 'until getent hosts get.docker.com >/dev/null; do sleep 2; done'";
 
 export function appUrl(app: CatalogApp, ip: string | undefined, port?: number): string | undefined {
   if (!app.web || !ip) return undefined;

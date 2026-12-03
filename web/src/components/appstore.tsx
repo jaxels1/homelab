@@ -418,8 +418,6 @@ function AppSheet({ app, onClose }: { app: CatalogApp | null; onClose: () => voi
     setTask(null);
   }
   const a = app ?? last;
-  const caps = useLive((s) => s.overview?.capabilities);
-  const mode = useLive((s) => s.status?.mode);
   return (
     <Sheet open={!!app} onClose={onClose} wide title={a?.name ?? ""} sub={a?.tagline} icon={a && <Glyph name={a.icon} size={24} className="glyph xl" />}>
       {a &&
@@ -443,13 +441,7 @@ function AppSheet({ app, onClose }: { app: CatalogApp | null; onClose: () => voi
                 <span>{a.note}</span>
               </p>
             )}
-            {mode === "proxmox" && a.kind === "oci" && caps && !caps.oci && (
-              <p className="note warn">
-                <CircleAlert size={15} />
-                <span>This app installs as an app container, which needs Proxmox VE 9.1 or newer. Update the host first.</span>
-              </p>
-            )}
-            {a.kind === "compose" && (
+            {a.kind !== "vm-iso" && (
               <p className="note">
                 <Info size={15} />
                 <span>Runs in a small Debian container with Docker inside. After it&apos;s created you paste one command into the Proxmox shell to finish.</span>
