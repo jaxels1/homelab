@@ -34,7 +34,7 @@ import { api } from "@/client/api";
 import { GuestGlyph } from "@/client/icons";
 import { insights } from "@/client/insights";
 import { guestKind, isApp, useLive } from "@/client/store";
-import { ago, bytes, clock, diskSize, duration, pct, took, rate, rateText } from "@/lib/format";
+import { ago, bytes, clock, diskSize, duration, pct, plural, took, rate, rateText } from "@/lib/format";
 import type { Capabilities, Guest, RrdPoint, WidgetSize } from "@/lib/types";
 import { STATUS_TEXT } from "./guest";
 import { Menu, Meter, useMenu } from "./ui";
