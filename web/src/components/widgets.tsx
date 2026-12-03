@@ -430,18 +430,7 @@ function InsightW() {
     if (!a) return;
     if (a.href) router.push(a.href);
     if (a.task) useLive.getState().openActivity(a.task);
-    if (a.guest) useLive.getState().openGuest(a.guest);
-    const focus = a.focus;
-    // The sheet loads its sections after it opens, so wait for the target to exist.
-    if (focus) {
-      let tries = 0;
-      const look = () => {
-        const el = document.getElementById(focus);
-        if (el) el.scrollIntoView({ block: "start", behavior: "smooth" });
-        else if (tries++ < 20) setTimeout(look, 100);
-      };
-      setTimeout(look, 150);
-    }
+    if (a.guest) openGuestAt(a.guest, a.focus);
   };
   return (
     <>
@@ -498,8 +487,27 @@ function TasksW({ size }: { size: WidgetSize }) {
   );
 }
 
+/** Open a machine's details and, once its sections have loaded, scroll to one of them. */
+function openGuestAt(guest: string, focus?: string) {
+  useLive.getState().openGuest(guest);
+  if (!focus) return;
+  let tries = 0;
+  const look = () => {
+    const el = document.getElementById(focus);
+    if (el) el.scrollIntoView({ block: "start", behavior: "smooth" });
+    else if (tries++ < 20) setTimeout(look, 100);
+  };
+  setTimeout(look, 150);
+}
+
 function BackupsW() {
   const tasks = useLive((s) => s.overview?.tasks);
+  // Where "switch on nightly backups" leads: an app with none first, else the first app, else any machine.
+  const target = useLive((s) => {
+    const ov = s.overview;
+    const real = ov?.guests.filter((g) => !g.template) ?? [];
+    return ov?.unprotected?.[0] ?? real.find((g) => g.app)?.id ?? real[0]?.id;
+  });
   const now = useLive((s) => s.overview?.ts ?? 0);
   if (!tasks) return <Skeleton />;
   const vz = tasks.filter((t) => t.type === "vzdump");
@@ -516,15 +524,25 @@ function BackupsW() {
   return (
     <>
       <Head icon={History}>Backups, 35 nights</Head>
-      <div className="bgrid" role="img" aria-label={`${ok} nights backed up, ${bad} failed, ${none} with no backup`}>
+      <div className="bgrid" role="img" aria-label={`${plural(ok, "night")} backed up, ${bad} failed, ${none} with no backup`}>
         {cells.map((c) => (
           <i key={c.d} className={c.st || undefined} title={`${c.d === 0 ? "Today" : c.d === 1 ? "Yesterday" : `${c.d} days ago`}: ${c.st === "ok" ? "backed up" : c.st === "bad" ? "failed" : c.st === "run" ? "running" : "no backup"}`} />
         ))}
       </div>
-      <div className="sub" style={{ marginTop: 12 }}>
-        {ok} {ok === 1 ? "night" : "nights"} backed up, {bad} failed{none ? `, ${none} with none` : ""}
-      </div>
-      {vz.length === 0 && <div className="sub">No backup jobs found. Set one up under Datacenter, Backup in Proxmox.</div>}
+      {vz.length ? (
+        <div className="sub" style={{ marginTop: 12 }}>
+          {ok} {ok === 1 ? "night" : "nights"} backed up, {bad} failed{none ? `, ${none} with none` : ""}
+        </div>
+      ) : (
+        <div className="sub" style={{ marginTop: 12 }}>
+          Nothing has been backed up yet.{" "}
+          {target && (
+            <button type="button" className="linkbtn" onClick={() => openGuestAt(target, "guest-backups")}>
+              Switch on nightly backups
+            </button>
+          )}
+        </div>
+      )}
     </>
   );
 }
