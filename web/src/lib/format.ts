@@ -70,3 +70,10 @@ export function greeting(d = new Date()): string {
 }
 
 export const plural = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;
+
+/** How long a job ran, in words: seconds for short jobs, minutes and hours after that. */
+export function took(sec: number): string {
+  if (sec < 2) return "a second";
+  if (sec < 60) return `${Math.round(sec)} seconds`;
+  return duration(sec);
+}

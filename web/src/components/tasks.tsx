@@ -4,7 +4,7 @@ import { ArrowLeft, Check, CircleAlert, ExternalLink, ListChecks, TriangleAlert 
 import { useEffect, useRef, useState } from "react";
 import { api, errText } from "@/client/api";
 import { useLive } from "@/client/store";
-import { ago, clock, duration } from "@/lib/format";
+import { ago, clock, took } from "@/lib/format";
 import { explainFailure } from "@/lib/tasks";
 import type { LogLine, Task, TaskDetail } from "@/lib/types";
 import { CopyBox, Sheet, Spinner } from "./ui";
@@ -90,10 +90,10 @@ export function LogView({ lines, fresh, tall, empty = "Waiting for the first lin
 export function TaskStatusLine({ t }: { t: Task }) {
   if (t.status === "running") return <>Running, started {ago(t.start)}</>;
   const secs = t.end ? t.end - t.start : 0;
-  const took = !t.end ? "" : secs < 2 ? "a second" : secs < 60 ? `${Math.round(secs)} seconds` : duration(secs);
+  const tookText = t.end ? took(secs) : "";
   // Callers add ", node" or ". Started…" after this, so drop the reason's own full stop.
   if (t.status === "error") return <>Failed {ago(t.end ?? t.start)}{t.exit ? `: ${(explainFailure(t.exit) ?? t.exit).replace(/\.\s*$/, "")}` : ""}</>;
-  return <>Done {ago(t.end ?? t.start)}{took ? `, took ${took}` : ""}</>;
+  return <>Done {ago(t.end ?? t.start)}{tookText ? `, took ${tookText}` : ""}</>;
 }
 
 function TaskIcon({ t }: { t: Task }) {

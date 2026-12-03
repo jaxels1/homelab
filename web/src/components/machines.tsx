@@ -58,7 +58,7 @@ function Row({ g }: { g: Guest }) {
       </div>
       <div className="cell c-disk">
         {g.maxdisk ? bytes(g.maxdisk) : "–"}
-        <small>{g.disk ? `${bytes(g.disk)} used` : "disk"}</small>
+        <small>{g.disk ? `${bytes(g.disk)} used` : ""}</small>
       </div>
       <div className="cell c-up">
         <span className="ip">{g.ip ?? (run ? "No address yet" : "–")}</span>

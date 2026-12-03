@@ -3,6 +3,7 @@
 import {
   ArrowUpRight,
   Cable,
+  Check,
   Cpu,
   Database,
   Download,
@@ -22,6 +23,7 @@ import {
   ScrollText,
   Server,
   Thermometer,
+  TriangleAlert,
   Activity as ActivityIcon,
   type LucideIcon,
 } from "lucide-react";
@@ -32,7 +34,7 @@ import { api } from "@/client/api";
 import { GuestGlyph } from "@/client/icons";
 import { insights } from "@/client/insights";
 import { guestKind, isApp, useLive } from "@/client/store";
-import { ago, bytes, clock, diskSize, duration, pct, rate, rateText } from "@/lib/format";
+import { ago, bytes, clock, diskSize, duration, pct, took, rate, rateText } from "@/lib/format";
 import type { Capabilities, Guest, RrdPoint, WidgetSize } from "@/lib/types";
 import { STATUS_TEXT } from "./guest";
 import { Menu, Meter, useMenu } from "./ui";
@@ -468,7 +470,7 @@ function TasksW({ size }: { size: WidgetSize }) {
         {list.map((t) => (
           <button className="row" type="button" key={t.id} onClick={() => useLive.getState().openActivity(t.id)}>
             <span className={`ic${t.status === "error" ? " bad" : t.status === "running" ? " acc" : ""}`}>
-              {t.status === "error" ? <ScrollText size={14} /> : t.status === "running" ? <RotateCw size={14} className="spin" /> : <History size={14} />}
+              {t.status === "error" ? <TriangleAlert size={14} /> : t.status === "running" ? <RotateCw size={14} className="spin" /> : <Check size={14} />}
             </span>
             <span className="tx">
               <span>{t.title}</span>
@@ -476,7 +478,7 @@ function TasksW({ size }: { size: WidgetSize }) {
                 {t.status === "running" ? "Running now" : t.status === "error" ? `Failed ${ago(t.end ?? t.start)}` : `Done ${ago(t.end ?? t.start)}`}, {t.node}
               </small>
             </span>
-            <span className={`v${t.status === "error" ? " bad" : ""}`}>{t.status === "error" ? "Error" : t.status === "running" ? (t.progress !== undefined ? pct(t.progress) : "") : t.end ? duration(t.end - t.start) : ""}</span>
+            <span className={`v${t.status === "error" ? " bad" : ""}`}>{t.status === "error" ? "Failed" : t.status === "running" ? (t.progress !== undefined ? pct(t.progress) : "") : t.end ? took(t.end - t.start) : ""}</span>
           </button>
         ))}
         {!list.length && <p className="empty">Nothing has run yet.</p>}
@@ -710,7 +712,7 @@ export const WIDGETS: Record<string, WidgetDef> = {
 };
 
 export const PRESETS: Record<string, { name: string; desc: string; widgets: string[] }> = {
-  overview: { name: "Overview", desc: "A bit of everything. Good for most labs.", widgets: ["cpu", "memory", "storage", "network", "apps", "load", "insight", "backups", "nodes", "tasks", "disks"] },
+  overview: { name: "Overview", desc: "A bit of everything. Good for most labs.", widgets: ["cpu", "memory", "storage", "network", "load", "insight", "backups", "apps", "nodes", "tasks", "disks"] },
   media: { name: "Media server", desc: "Disks, traffic and your streaming apps up front.", widgets: ["storage", "network", "cpu", "temps", "apps", "disks", "insight", "updates", "load"] },
   minimal: { name: "Minimal", desc: "The essentials and your apps, nothing else.", widgets: ["cpu", "memory", "storage", "insight", "apps"] },
 };
