@@ -101,6 +101,30 @@ describe("root helper", () => {
     for (const b of bad) expect(() => helper.createArgs({ ...ok, ...b }, catalog, {}), JSON.stringify(b)).toThrow();
   });
 
+  it("copies the Docker-ready base with the app's own settings and a new network card", () => {
+    const h = helper as unknown as { cloneSteps: (r: unknown, c: unknown, s: unknown, b: unknown) => { vmid: number; clone: string[]; set: string[]; resize: string[] | null; fits: boolean } };
+    const base = { vmid: 9000, diskGB: 2 };
+    const s = h.cloneSteps({ ...ok, share: { name: "media", path: "/srv" } }, catalog, { media: { hostPath: "/tank/media" } }, base);
+    expect(s.clone).toEqual(["clone", "9000", "105", "--hostname", "file-browser", "--full", "1", "--storage", "local-lvm"]);
+    expect(s.set.slice(0, 2)).toEqual(["set", "105"]);
+    expect(s.set[s.set.indexOf("--net0") + 1]).toBe("name=eth0,bridge=vmbr0,ip=dhcp");
+    expect(s.set[s.set.indexOf("--tags") + 1]).toBe("steroids;app-filebrowser");
+    expect(s.set[s.set.indexOf("--mp0") + 1]).toBe("/tank/media,mp=/srv");
+    expect(s.resize).toEqual(["resize", "105", "rootfs", "4G"]);
+    expect(h.cloneSteps({ ...ok, diskGB: 2 }, catalog, {}, base).resize).toBeNull();
+    // Smaller than the base can't be a copy; the helper makes a plain container then.
+    expect(h.cloneSteps({ ...ok, diskGB: 1 }, catalog, {}, base).fits).toBe(false);
+    // The same checks as a plain install guard the copy.
+    expect(() => h.cloneSteps({ ...ok, hostname: "a;b" }, catalog, {}, base)).toThrow();
+  });
+
+  it("skips installing curl and Docker when the container already has them", () => {
+    const fb = catalog.filebrowser.setup;
+    expect(fb).toContain("(command -v curl >/dev/null || (apt-get update");
+    expect(fb).toContain("(command -v docker >/dev/null || curl -fsSL https://get.docker.com | sh)");
+    expect(catalog.immich.setup).toContain("(command -v docker >/dev/null || curl -fsSL https://get.docker.com | sh) && mkdir -p /opt/immich");
+  });
+
   it("only mounts shared folders it made, at a clean path", () => {
     const shares = { media: { hostPath: "/tank/media" } };
     const { args } = helper.createArgs({ ...ok, share: { name: "media", path: "/srv" } }, catalog, shares);

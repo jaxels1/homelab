@@ -17,6 +17,12 @@ POS=$(pvesh get "/nodes/$NODE_NAME/firewall/rules" --output-format json 2>/dev/n
   | grep -oE '\{[^}]*"comment":"pve-dashboard"[^}]*\}' | grep -oE '"pos":[0-9]+' | head -1 | cut -d: -f2 || true)
 [ -n "$POS" ] && pvesh delete "/nodes/$NODE_NAME/firewall/rules/$POS" >/dev/null 2>&1 || true
 
+# The Docker-ready base the helper copied apps from. Apps are full copies, so they don't need it.
+for ID in $(pvesh get /cluster/resources --type vm --output-format json 2>/dev/null \
+  | grep -oE '\{[^}]*"tags":"steroids-base"[^}]*\}' | grep '"template":1' | grep -oE '"vmid":[0-9]+' | cut -d: -f2); do
+  pct destroy "$ID" >/dev/null 2>&1 && echo "Removed the app base template $ID." || true
+done
+
 if [ "${1:-}" = "--purge" ]; then
   rm -rf /var/lib/$NAME /var/lib/$NAME-helper
   # Only if no other copy of the dashboard still uses the account.

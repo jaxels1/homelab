@@ -62,26 +62,11 @@ const str = (v, rx, what) => {
 };
 const safePath = (p) => typeof p === "string" && RX.mountPath.test(p) && !p.split("/").includes("..");
 
-/** Turn a create request into `pct create` arguments, or refuse. Exported for tests. */
-export function createArgs(req, catalog, shares) {
+/** Check an install request and turn it into the settings of its container, or refuse. */
+function checkInstall(req, catalog, shares) {
   const app = catalog[str(req.appId, RX.app, "The app")];
   need(app, "That app isn't in the catalog.");
   const vmid = int(req.vmid, 100, 999999999, "The ID");
-  const args = [
-    "create",
-    String(vmid),
-    str(req.ostemplate, RX.ostemplate, "The template"),
-    "--hostname", str(req.hostname, RX.hostname, "The name"),
-    "--rootfs", `${str(req.storage, RX.storage, "The storage")}:${int(req.diskGB, 1, 16384, "The disk size")}`,
-    "--cores", String(int(req.cores, 1, 512, "Cores")),
-    "--memory", String(int(req.memoryMB, 128, 4194304, "Memory")),
-    "--swap", "512",
-    "--unprivileged", "1",
-    "--features", "nesting=1,keyctl=1",
-    "--onboot", req.onboot ? "1" : "0",
-    "--tags", `steroids;app-${req.appId}`,
-    "--description", `Installed by the home dashboard: ${app.name}.`,
-  ];
   const bridge = str(req.bridge, RX.bridge, "The network");
   let ip = "ip=dhcp";
   if (req.ip) {
@@ -89,15 +74,62 @@ export function createArgs(req, catalog, shares) {
     ip = `ip=${req.ip}`;
     if (req.gateway) ip += `,gw=${str(req.gateway, RX.ipv4, "The gateway")}`;
   }
-  args.push("--net0", `name=eth0,bridge=${bridge},${ip}`);
+  let mp0;
   if (req.share) {
     const sh = shares[str(req.share.name, RX.share, "The shared folder")];
     need(sh, "That shared folder wasn't made here.");
     const mp = req.share.path ?? app.dataPath;
     need(safePath(mp), "Use an absolute path inside the app, such as /media.");
-    args.push("--mp0", `${sh.hostPath},mp=${mp}`);
+    mp0 = `${sh.hostPath},mp=${mp}`;
   }
-  return { vmid, args };
+  return {
+    app,
+    vmid,
+    ostemplate: str(req.ostemplate, RX.ostemplate, "The template"),
+    hostname: str(req.hostname, RX.hostname, "The name"),
+    storage: str(req.storage, RX.storage, "The storage"),
+    diskGB: int(req.diskGB, 1, 16384, "The disk size"),
+    // The settings both ways of making the container share: fresh from Debian, or cloned from the base.
+    settings: [
+      "--cores", String(int(req.cores, 1, 512, "Cores")),
+      "--memory", String(int(req.memoryMB, 128, 4194304, "Memory")),
+      "--swap", "512",
+      "--onboot", req.onboot ? "1" : "0",
+      "--tags", `steroids;app-${req.appId}`,
+      "--description", `Installed by the home dashboard: ${app.name}.`,
+      "--net0", `name=eth0,bridge=${bridge},${ip}`,
+      ...(mp0 ? ["--mp0", mp0] : []),
+    ],
+  };
+}
+
+/** Turn a create request into `pct create` arguments, or refuse. Exported for tests. */
+export function createArgs(req, catalog, shares) {
+  const c = checkInstall(req, catalog, shares);
+  const args = [
+    "create", String(c.vmid), c.ostemplate,
+    "--hostname", c.hostname,
+    "--rootfs", `${c.storage}:${c.diskGB}`,
+    "--unprivileged", "1",
+    "--features", "nesting=1,keyctl=1",
+    ...c.settings,
+  ];
+  return { vmid: c.vmid, args };
+}
+
+/**
+ * The same container made by copying the Docker-ready base instead: `pct clone`, then `pct set` for its own
+ * settings (a new network card, so a new MAC address), then growing the disk to the size asked for. Exported for tests.
+ */
+export function cloneSteps(req, catalog, shares, base) {
+  const c = checkInstall(req, catalog, shares);
+  return {
+    vmid: c.vmid,
+    clone: ["clone", String(base.vmid), String(c.vmid), "--hostname", c.hostname, "--full", "1", "--storage", c.storage],
+    set: ["set", String(c.vmid), ...c.settings],
+    resize: c.diskGB > base.diskGB ? ["resize", String(c.vmid), "rootfs", `${c.diskGB}G`] : null,
+    fits: c.diskGB >= base.diskGB,
+  };
 }
 
 /** A chosen password, or undefined for none. Plain printable text, no line breaks. Exported for tests. */
@@ -114,9 +146,9 @@ export function checkPassword(pw, app) {
 function loadState() {
   try {
     const s = JSON.parse(readFileSync(REGISTRY, "utf8"));
-    return { managed: s.managed ?? {}, shares: s.shares ?? {} };
+    return { managed: s.managed ?? {}, shares: s.shares ?? {}, base: s.base ?? null };
   } catch {
-    return { managed: {}, shares: {} };
+    return { managed: {}, shares: {}, base: null };
   }
 }
 function saveState(s) {
@@ -125,7 +157,8 @@ function saveState(s) {
   writeFileSync(tmp, JSON.stringify(s, null, 2), { mode: 0o600 });
   renameSync(tmp, REGISTRY);
 }
-const loadCatalog = () => JSON.parse(readFileSync(path.join(HERE, "catalog.json"), "utf8"));
+// HELPER_CATALOG is for tests; the service never sets it.
+const loadCatalog = () => JSON.parse(readFileSync(process.env.HELPER_CATALOG || path.join(HERE, "catalog.json"), "utf8"));
 
 // ---------- running things ----------
 
@@ -165,6 +198,112 @@ function run(cmd, args, log, { timeoutMs = 20 * 60 * 1000 } = {}) {
 
 const pvesh = (args, log) => run("pvesh", [...args, "--output-format", "json"], log);
 
+// ---------- the Docker-ready base ----------
+//
+// Installing Docker in every new app container takes minutes and depends on get.docker.com being up. Instead the
+// helper builds one container with Docker already in it, turns it into a Proxmox template, and copies it for each
+// app. It lives at ID 9000 or above, so it never takes the ID the dashboard picked for the next app.
+
+const BASE_TAG = "steroids-base";
+const BASE_GB = 2;
+const BASE_MIN_ID = 9000;
+/** A month-old base still works, but gets a fresh one in the background so new apps start with current packages. */
+const BASE_MAX_AGE = 30 * 24 * 60 * 60 * 1000;
+const BASE_SETUP = [
+  "timeout 90 sh -c 'until getent hosts get.docker.com >/dev/null; do sleep 2; done'",
+  "apt-get update -qq",
+  "apt-get install -y -qq curl ca-certificates",
+  "curl -fsSL https://get.docker.com | sh",
+  "systemctl enable docker >/dev/null 2>&1",
+].join(" && ");
+// Whatever must differ between copies: machine ID (DHCP and systemd), SSH host keys, Docker's engine ID, old leases.
+const BASE_CLEAN = [
+  "apt-get clean",
+  "rm -rf /var/lib/apt/lists/* /tmp/* /var/lib/dhcp/*",
+  "rm -f /etc/ssh/ssh_host_* /var/lib/docker/engine-id /var/lib/dbus/machine-id",
+  "truncate -s 0 /etc/machine-id",
+].join("; ");
+/** Runs first in each copy: give it its own machine ID and SSH keys. */
+const FRESHEN = "[ -s /etc/machine-id ] || systemd-machine-id-setup >/dev/null 2>&1; ls /etc/ssh/ssh_host_*_key >/dev/null 2>&1 || ssh-keygen -A >/dev/null 2>&1; true";
+
+/** Arguments that build the base container. Exported for tests. */
+export function baseCreateArgs(vmid, req) {
+  return [
+    "create", String(vmid), str(req.ostemplate, RX.ostemplate, "The template"),
+    "--hostname", "app-base",
+    "--rootfs", `${str(req.storage, RX.storage, "The storage")}:${BASE_GB}`,
+    "--cores", "2",
+    "--memory", "1024",
+    "--swap", "512",
+    "--unprivileged", "1",
+    "--features", "nesting=1,keyctl=1",
+    "--net0", `name=eth0,bridge=${str(req.bridge, RX.bridge, "The network")},ip=dhcp`,
+    "--tags", BASE_TAG,
+    "--description", "Docker-ready starting point the home dashboard copies for each app. Safe to delete: the dashboard makes a new one when it needs it.",
+  ];
+}
+
+/** The base, if it is still there and still the template the helper made. */
+async function currentBase(state) {
+  const b = state.base;
+  if (!b) return null;
+  const cfg = await pvesh(["get", `/nodes/${NODE}/lxc/${b.vmid}/config`]).then(JSON.parse, () => null);
+  if (cfg && cfg.template && String(cfg.tags ?? "").split(/[;, ]/).includes(BASE_TAG)) return b;
+  const s = loadState();
+  s.base = null;
+  saveState(s);
+  return null;
+}
+
+/** IDs of installs in progress, which the base must not take even though they don't exist yet. */
+const reserved = new Set();
+/** Whether a container or VM with this ID exists on this node (its config file is there). */
+const guestExists = (vmid) => existsSync(`/etc/pve/lxc/${vmid}.conf`) || existsSync(`/etc/pve/qemu-server/${vmid}.conf`);
+
+async function freeBaseId(state) {
+  const used = new Set(JSON.parse(await pvesh(["get", "/cluster/resources", "--type", "vm"])).map((r) => r.vmid));
+  for (const id of Object.keys(state.managed)) used.add(Number(id));
+  for (const id of reserved) used.add(id);
+  let id = BASE_MIN_ID;
+  while (used.has(id)) id++;
+  return id;
+}
+
+let building = null;
+
+/** Build a new base and make it current, then remove the one it replaces. Only one build runs at a time. */
+function buildBase(req, log) {
+  building ??= (async () => {
+    const state = loadState();
+    const vmid = await freeBaseId(state);
+    const args = baseCreateArgs(vmid, req);
+    log(`Preparing a Docker-ready base (container ${vmid}). This happens once; later installs copy it.`);
+    await run("pct", args, (l) => log(`  ${l}`));
+    try {
+      await run("pct", ["start", String(vmid)], (l) => log(`  ${l}`));
+      log("Installing Docker in the base");
+      await run("pct", ["exec", String(vmid), "--", ...CLEAN_ENV, "bash", "-c", BASE_SETUP], (l) => log(`  ${l}`));
+      await run("pct", ["exec", String(vmid), "--", ...CLEAN_ENV, "bash", "-c", BASE_CLEAN]);
+      await run("pct", ["shutdown", String(vmid), "--timeout", "60"]).catch(() => run("pct", ["stop", String(vmid)]));
+      await run("pct", ["template", String(vmid)]);
+    } catch (e) {
+      await run("pct", ["stop", String(vmid)]).catch(() => {});
+      await run("pct", ["destroy", String(vmid), "--purge"]).catch(() => {});
+      throw e;
+    }
+    const s = loadState();
+    const old = s.base;
+    s.base = { vmid, ostemplate: req.ostemplate, storage: req.storage, diskGB: BASE_GB, at: new Date().toISOString() };
+    saveState(s);
+    if (old && old.vmid !== vmid) await run("pct", ["destroy", String(old.vmid)]).catch(() => {});
+    log("The base is ready.");
+    return s.base;
+  })().finally(() => (building = null));
+  return building;
+}
+
+const stale = (b, req) => Date.now() - Date.parse(b.at) > BASE_MAX_AGE || (req.ostemplate && b.ostemplate !== req.ostemplate);
+
 function managedOrRefuse(state, vmid) {
   int(vmid, 100, 999999999, "The ID");
   need(state.managed[vmid], "This container wasn't created by the dashboard, so the helper won't change it.");
@@ -172,7 +311,97 @@ function managedOrRefuse(state, vmid) {
 
 // ---------- verbs ----------
 
-const ops = {
+/** The install itself: copy the base (or make a plain container), start it and run the app's setup. */
+async function installInto(req, log, catalog, state, vmid, args) {
+  const app = catalog[req.appId];
+  need(app.setup, "That app has nothing to set up in a container.");
+  let webPort;
+  if (req.webPort !== undefined) webPort = int(req.webPort, 1, 65535, "The web port");
+  const password = checkPassword(req.password, app);
+
+  const remember = () => {
+    const s = loadState();
+    s.managed[vmid] = { appId: req.appId, hostname: req.hostname, webPort, at: new Date().toISOString() };
+    saveState(s);
+  };
+  const removeAgain = async () => {
+    await run("pct", ["stop", String(vmid)]).catch(() => {});
+    await run("pct", ["destroy", String(vmid), "--purge"]).catch((err) => log(`  Couldn't remove it: ${err.message}`));
+    const s = loadState();
+    delete s.managed[vmid];
+    saveState(s);
+  };
+
+  // Copy the Docker-ready base when there is one (or make it now); make a plain Debian container if that fails.
+  let cloned = false;
+  try {
+    let base = await currentBase(state);
+    if (!base) base = await buildBase(req, log);
+    else if (stale(base, req)) buildBase(req, () => {}).catch((e) => console.error(`helper: refreshing the base failed: ${e.message}`));
+    const steps = cloneSteps(req, catalog, state.shares, base);
+    if (steps.fits) {
+      // Never clean up an ID someone else already uses: only one this copy itself made.
+      need(!guestExists(vmid), `ID ${vmid} is taken. Leave it empty to use the next free one.`);
+      log(`Copying the Docker-ready base to container ${vmid}`);
+      try {
+        await run("pct", steps.clone, (l) => log(`  ${l}`));
+      } catch (e) {
+        if (guestExists(vmid)) {
+          await run("pct", ["unlock", String(vmid)]).catch(() => {});
+          await run("pct", ["destroy", String(vmid), "--purge"]).catch(() => {});
+        }
+        throw e;
+      }
+      remember();
+      try {
+        await run("pct", steps.set, (l) => log(`  ${l}`));
+        if (steps.resize) await run("pct", steps.resize, (l) => log(`  ${l}`));
+        cloned = true;
+      } catch (e) {
+        await removeAgain();
+        throw e;
+      }
+    }
+  } catch (e) {
+    if (e instanceof Refused) throw e;
+    log(`Couldn't use the Docker-ready base (${e.message}). Making a plain container instead.`);
+  }
+  if (!cloned) {
+    log(`Creating container ${vmid}`);
+    await run("pct", args, (l) => log(`  ${l}`));
+    remember();
+  }
+
+  try {
+    log(`Starting ${req.hostname}`);
+    await run("pct", ["start", String(vmid)], (l) => log(`  ${l}`));
+    if (cloned) await run("pct", ["exec", String(vmid), "--", ...CLEAN_ENV, "bash", "-c", FRESHEN]).catch(() => {});
+
+    const script = (password ? app.setupWithPassword : app.setup).replaceAll("{{WEB_PORT}}", String(webPort ?? app.webPort ?? 80));
+    if (password) {
+      // The password travels as a file the setup reads and deletes, never as part of a command line.
+      const tmp = path.join(STATE_DIR, `pw-${vmid}`);
+      writeFileSync(tmp, password, { mode: 0o600 });
+      try {
+        await run("pct", ["push", String(vmid), tmp, "/root/.app-password", "--perms", "0600"]);
+      } finally {
+        rmSync(tmp, { force: true });
+      }
+      log("Your password will be set during setup.");
+    }
+    log(cloned ? `Setting up ${app.name}. Docker is already there, so this is mostly downloading the app.` : `Setting up ${app.name}. Installing Docker and pulling the app takes a few minutes.`);
+    await run("pct", ["exec", String(vmid), "--", ...CLEAN_ENV, "bash", "-c", script], (l) => log(`  ${l}`));
+  } catch (e) {
+    // Don't leave a half-made container behind: the next try would trip over its name and ID.
+    log(`Setup failed, so removing container ${vmid} again`);
+    await removeAgain();
+    throw e;
+  }
+  return { vmid, cloned };
+}
+
+/** Exported for tests. */
+export const ops = {
   async ping() {
     return { node: NODE, version: 1 };
   },
@@ -182,46 +411,24 @@ const ops = {
     const catalog = loadCatalog();
     const state = loadState();
     const { vmid, args } = createArgs(req, catalog, state.shares);
-    const app = catalog[req.appId];
-    need(app.setup, "That app has nothing to set up in a container.");
-    let webPort;
-    if (req.webPort !== undefined) webPort = int(req.webPort, 1, 65535, "The web port");
-    const password = checkPassword(req.password, app);
-
-    log(`Creating container ${vmid}`);
-    await run("pct", args, (l) => log(`  ${l}`));
-    state.managed[vmid] = { appId: req.appId, hostname: req.hostname, webPort, at: new Date().toISOString() };
-    saveState(state);
-
+    reserved.add(vmid);
     try {
-      log(`Starting ${req.hostname}`);
-      await run("pct", ["start", String(vmid)], (l) => log(`  ${l}`));
-
-      const script = (password ? app.setupWithPassword : app.setup).replaceAll("{{WEB_PORT}}", String(webPort ?? app.webPort ?? 80));
-      if (password) {
-        // The password travels as a file the setup reads and deletes, never as part of a command line.
-        const tmp = path.join(STATE_DIR, `pw-${vmid}`);
-        writeFileSync(tmp, password, { mode: 0o600 });
-        try {
-          await run("pct", ["push", String(vmid), tmp, "/root/.app-password", "--perms", "0600"]);
-        } finally {
-          rmSync(tmp, { force: true });
-        }
-        log("Your password will be set during setup.");
-      }
-      log(`Setting up ${app.name}. Installing Docker and pulling the app takes a few minutes.`);
-      await run("pct", ["exec", String(vmid), "--", ...CLEAN_ENV, "bash", "-c", script], (l) => log(`  ${l}`));
-    } catch (e) {
-      // Don't leave a half-made container behind: the next try would trip over its name and ID.
-      log(`Setup failed, so removing container ${vmid} again`);
-      await run("pct", ["stop", String(vmid)]).catch(() => {});
-      await run("pct", ["destroy", String(vmid), "--purge"]).catch((err) => log(`  Couldn't remove it: ${err.message}`));
-      const s = loadState();
-      delete s.managed[vmid];
-      saveState(s);
-      throw e;
+      return await installInto(req, log, catalog, state, vmid, args);
+    } finally {
+      reserved.delete(vmid);
     }
-    return { vmid };
+  },
+
+  /**
+   * Make the Docker-ready base ahead of the first install, or replace it when it is a month old or a newer Debian
+   * template is in use. Does nothing when the base is current.
+   */
+  async prepareBase(req, log) {
+    baseCreateArgs(BASE_MIN_ID, req); // checks the fields
+    const base = await currentBase(loadState());
+    if (base && !stale(base, req)) return { vmid: base.vmid, built: false };
+    const b = await buildBase(req, log);
+    return { vmid: b.vmid, built: true };
   },
 
   /** Make a shared folder on a storage and hand it to the containers' root user. */

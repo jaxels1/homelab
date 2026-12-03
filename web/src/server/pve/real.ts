@@ -213,6 +213,8 @@ export class RealAdapter implements Adapter {
 
     const guests: Guest[] = resources
       .filter((r) => (r.type === "qemu" || r.type === "lxc") && r.vmid != null)
+      // The helper's Docker-ready base is plumbing, not one of your machines.
+      .filter((r) => !(r.template && splitTags(r.tags).includes("steroids-base")))
       .map((r) => {
         const ref: GuestRef = { node: r.node!, type: r.type as "qemu" | "lxc", vmid: r.vmid! };
         const id = guestId(ref);
@@ -300,7 +302,7 @@ export class RealAdapter implements Adapter {
       updates,
       capabilities: { powerProfile: canPower, wifi: false, oci: versionAtLeast(version, 9, 1), sensors: false, console: true, oneClick: this.helperReady() },
       profile,
-      pendingUpdates: this.helperReady() ? (appUpdates.schedule(this.localNode()), appUpdates.pendingCount()) : 0,
+      pendingUpdates: this.helperReady() ? (appUpdates.schedule(this.localNode()), this.warmBase(), appUpdates.pendingCount()) : 0,
       ts: Math.floor(now),
     };
   }
@@ -825,6 +827,53 @@ export class RealAdapter implements Adapter {
     return { task: jobId, guest: gid };
   }
 
+  /** The newest amd64 Debian container template, downloaded if the node doesn't have it yet. */
+  private async debianTemplate(node: string, log: (t: string, p?: number) => void): Promise<string> {
+    const c = this.client;
+    const tmplStores = await c.get<{ storage: string }[]>(`/nodes/${node}/storage`, { content: "vztmpl", enabled: 1 });
+    const tmplStore = tmplStores.find((s) => s.storage === "local")?.storage ?? tmplStores[0]?.storage;
+    if (!tmplStore) throw badRequest(`${node} has no storage that can hold container templates. Enable “Container template” on the local storage.`);
+    const apl = await c.get<{ template: string; package?: string; os?: string }[]>(`/nodes/${node}/aplinfo`);
+    const debian = apl
+      // Proxmox lists arm64 templates too; a PC-style CPU needs amd64.
+      .filter((a) => /^debian-1[2-9]-standard_.*_amd64\./.test(a.template))
+      .sort((a, b) => b.template.localeCompare(a.template, undefined, { numeric: true }))[0];
+    if (!debian) throw new HttpError(502, "Couldn't find a Debian template in the Proxmox template list. Run “pveam update” on the host.");
+    const have = await c.get<{ volid: string }[]>(`/nodes/${node}/storage/${tmplStore}/content`, { content: "vztmpl" });
+    const ostemplate = `${tmplStore}:vztmpl/${debian.template}`;
+    if (!have.some((v) => v.volid === ostemplate)) {
+      log(`Downloading ${debian.template}`, 0.05);
+      const upid = await c.post<string>(`/nodes/${node}/aplinfo`, { storage: tmplStore, template: debian.template });
+      const exit = await c.waitTask(upid, (t) => log(`  ${t}`, 0.35));
+      if (exit !== "OK") throw new HttpError(502, `Downloading the Debian template failed: ${exit}`);
+    } else log(`Using ${debian.template}`, 0.3);
+    return ostemplate;
+  }
+
+  /**
+   * Have the helper make its Docker-ready base before anyone installs an app, so the first install is as quick as
+   * the rest. Runs in the background at most twice a day; the helper does nothing when the base is current.
+   */
+  private warmBase() {
+    const g = globalThis as unknown as { __steroidsBaseAt?: number };
+    if (Date.now() - (g.__steroidsBaseAt ?? 0) < 12 * 60 * 60 * 1000) return;
+    g.__steroidsBaseAt = Date.now();
+    const node = this.localNode();
+    (async () => {
+      const [stores, bridges] = await Promise.all([
+        this.client.get<{ storage: string; active?: number; avail?: number }[]>(`/nodes/${node}/storage`, { content: "rootdir", enabled: 1 }),
+        this.client.get<{ iface: string }[]>(`/nodes/${node}/network`, { type: "any_bridge" }).catch(() => []),
+      ]);
+      const live = stores.filter((s) => s.active !== 0);
+      // The storage Proxmox offers first for containers, else the roomiest.
+      const storage = (live.find((s) => s.storage === "local-lvm") ?? live.find((s) => s.storage === "local-zfs") ?? [...live].sort((a, b) => (b.avail ?? 0) - (a.avail ?? 0))[0])?.storage;
+      const bridge = bridges.find((b) => b.iface === "vmbr0")?.iface ?? bridges[0]?.iface;
+      if (!storage || !bridge) return;
+      const ostemplate = await this.debianTemplate(node, () => {});
+      await callHelper({ op: "prepareBase", ostemplate, storage, bridge }, undefined, 30 * 60 * 1000);
+    })().catch((e) => console.error(`[base] couldn't prepare the Docker-ready base: ${(e as Error).message}`));
+  }
+
   private async runInstall(app: CatalogApp, req: InstallRequest, vmid: number, gid: string, log: (t: string, p?: number) => void): Promise<TaskDetail["result"]> {
     const c = this.client;
     const node = req.node;
@@ -878,27 +927,7 @@ export class RealAdapter implements Adapter {
 
     // Containers: always a plain Debian container, with Docker inside running the app (see dockerSetup).
     // Proxmox's own OCI app containers are still a preview and many images stop right after starting there.
-    const tmplStores = await c.get<{ storage: string }[]>(`/nodes/${node}/storage`, { content: "vztmpl", enabled: 1 });
-    const tmplStore = tmplStores.find((s) => s.storage === "local")?.storage ?? tmplStores[0]?.storage;
-    if (!tmplStore) throw badRequest(`${node} has no storage that can hold container templates. Enable “Container template” on the local storage.`);
-
-    let ostemplate: string;
-    {
-      const apl = await c.get<{ template: string; package?: string; os?: string }[]>(`/nodes/${node}/aplinfo`);
-      const debian = apl
-        // Proxmox lists arm64 templates too; a PC-style CPU needs amd64.
-        .filter((a) => /^debian-1[2-9]-standard_.*_amd64\./.test(a.template))
-        .sort((a, b) => b.template.localeCompare(a.template, undefined, { numeric: true }))[0];
-      if (!debian) throw new HttpError(502, "Couldn't find a Debian template in the Proxmox template list. Run “pveam update” on the host.");
-      const have = await c.get<{ volid: string }[]>(`/nodes/${node}/storage/${tmplStore}/content`, { content: "vztmpl" });
-      ostemplate = `${tmplStore}:vztmpl/${debian.template}`;
-      if (!have.some((v) => v.volid === ostemplate)) {
-        log(`Downloading ${debian.template}`, 0.05);
-        const upid = await c.post<string>(`/nodes/${node}/aplinfo`, { storage: tmplStore, template: debian.template });
-        const exit = await c.waitTask(upid, sub(0.35));
-        if (exit !== "OK") throw new HttpError(502, `Downloading the Debian template failed: ${exit}`);
-      } else log(`Using ${debian.template}`, 0.3);
-    }
+    const ostemplate = await this.debianTemplate(node, log);
 
     const share = req.share ? (await this.shares((await this.overview()).guests)).find((s) => s.id === req.share!.id) : undefined;
 

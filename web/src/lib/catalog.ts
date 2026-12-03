@@ -97,7 +97,7 @@ export const CATALOG: CatalogApp[] = [
     icon: "images",
     kind: "compose",
     setup:
-      "curl -fsSL https://get.docker.com | sh && mkdir -p /opt/immich && cd /opt/immich && curl -fsSLO https://github.com/immich-app/immich/releases/latest/download/docker-compose.yml && curl -fsSL -o .env https://github.com/immich-app/immich/releases/latest/download/example.env && docker compose up -d",
+      "(command -v docker >/dev/null || curl -fsSL https://get.docker.com | sh) && mkdir -p /opt/immich && cd /opt/immich && curl -fsSLO https://github.com/immich-app/immich/releases/latest/download/docker-compose.yml && curl -fsSL -o .env https://github.com/immich-app/immich/releases/latest/download/example.env && docker compose up -d",
     ports: [{ port: 2283, protocol: "tcp", label: "Web and apps" }],
     web: { port: 2283, scheme: "http" },
     resources: { light: r(2, 4096, 16), standard: r(4, 6144, 32), heavy: r(6, 8192, 64) },
@@ -372,7 +372,7 @@ export const CATALOG: CatalogApp[] = [
     icon: "file-text",
     kind: "compose",
     setup:
-      "curl -fsSL https://get.docker.com | sh && mkdir -p /opt/paperless && cd /opt/paperless && curl -fsSLO https://raw.githubusercontent.com/paperless-ngx/paperless-ngx/main/docker/compose/docker-compose.sqlite.yml && mv docker-compose.sqlite.yml docker-compose.yml && curl -fsSL -o docker-compose.env https://raw.githubusercontent.com/paperless-ngx/paperless-ngx/main/docker/compose/docker-compose.env && docker compose up -d",
+      "(command -v docker >/dev/null || curl -fsSL https://get.docker.com | sh) && mkdir -p /opt/paperless && cd /opt/paperless && curl -fsSLO https://raw.githubusercontent.com/paperless-ngx/paperless-ngx/main/docker/compose/docker-compose.sqlite.yml && mv docker-compose.sqlite.yml docker-compose.yml && curl -fsSL -o docker-compose.env https://raw.githubusercontent.com/paperless-ngx/paperless-ngx/main/docker/compose/docker-compose.env && docker compose up -d",
     ports: [{ port: 8000, protocol: "tcp", label: "Web" }],
     web: { port: 8000, scheme: "http" },
     resources: { light: r(2, 2048, 8), standard: r(2, 4096, 16), heavy: r(4, 4096, 32) },
@@ -498,9 +498,12 @@ export function dockerSetup(app: CatalogApp, webPort?: number | string, opts: { 
     app.image,
     ...pwArgs,
   ];
-  if (!pw) return `curl -fsSL https://get.docker.com | sh && ${parts.join(" ")}`;
-  return `curl -fsSL https://get.docker.com | sh && PW=$(cat /root/.app-password) && rm -f /root/.app-password && ${parts.join(" ")}`;
+  if (!pw) return `${INSTALL_DOCKER} && ${parts.join(" ")}`;
+  return `${INSTALL_DOCKER} && PW=$(cat /root/.app-password) && rm -f /root/.app-password && ${parts.join(" ")}`;
 }
+
+/** Installs Docker unless it is already there, as it is in containers copied from the helper's Docker-ready base. */
+export const INSTALL_DOCKER = "(command -v docker >/dev/null || curl -fsSL https://get.docker.com | sh)";
 
 /** Prints UPDATE when a newer app image is out (and already downloaded, so the update itself is quick), else CURRENT. */
 export function checkCommand(app: CatalogApp): string | undefined {
@@ -553,7 +556,7 @@ export function logsCommand(app: CatalogApp): string {
 export const WAIT_FOR_NETWORK = "timeout 90 sh -c 'until getent hosts get.docker.com >/dev/null; do sleep 2; done'";
 
 /** Runs first in every app container: wait for the network, then add curl, which the plain Debian template lacks. */
-export const PREPARE = `${WAIT_FOR_NETWORK} && apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl ca-certificates`;
+export const PREPARE = `${WAIT_FOR_NETWORK} && (command -v curl >/dev/null || (apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl ca-certificates))`;
 
 /**
  * What the root helper on the node may run inside each app's container, written to catalog.json at deploy time.
