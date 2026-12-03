@@ -298,11 +298,12 @@ function Backups({ g }: { g: Guest }) {
               <b>Back up every night</b>
               <small>
                 {view.nightly.on
-                  ? `${scheduleText(view.nightly.schedule).replace(/^e/, "E")}, to ${view.nightly.storage}. Keeps the newest ${view.nightly.keep ?? 7}; older ones are removed.`
-                  : `At 2:00 AM, to ${view.nightly.storage ?? target}. Keeps the newest ${view.nightly.keep ?? 7} copies.`}
+                  ? `${scheduleText(view.nightly.schedule).replace(/^e/, "E")}, to ${view.nightly.storage}. Keeps the newest ${view.nightly.keep ?? 7} copies there, counting ones from Back up now; older ones are removed.`
+                  : `At 2:00 AM, to ${view.nightly.storage ?? target}. Keeps the newest ${view.nightly.keep ?? 7} copies there, counting ones from Back up now.`}
               </small>
             </div>
-            {nightBusy ? <Spinner size={14} /> : <Switch on={view.nightly.on} onChange={setNightly} label={`Back up ${g.name} every night`} />}
+            {nightBusy && <Spinner size={14} />}
+            <Switch on={view.nightly.on} onChange={setNightly} label={`Back up ${g.name} every night`} disabled={nightBusy} />
           </div>
         ))}
       {err && <p className="err">{err}</p>}

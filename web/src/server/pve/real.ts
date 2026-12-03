@@ -350,9 +350,10 @@ export class RealAdapter implements Adapter {
       capabilities: { powerProfile: canPower, wifi: false, oci: versionAtLeast(version, 9, 1), sensors: false, console: true, embeddedConsole: this.embeddedConsole(), oneClick: this.helperReady() },
       profile,
       pendingUpdates: this.helperReady() ? (appUpdates.schedule(this.localNode()), this.warmBase(), appUpdates.pendingCount()) : 0,
-      unprotected: await this.cached("backupjobs", 60_000, () => this.client.get<BackupJob[]>("/cluster/backup"))
-        .then((jobs) => unprotected(guests, jobs))
-        .catch(() => undefined),
+      // A failed read is cached too (as null), so a missing permission doesn't cost a request on every poll.
+      unprotected: await this.cached("backupjobs", 60_000, () => this.client.get<BackupJob[]>("/cluster/backup").catch(() => null)).then((jobs) =>
+        jobs ? unprotected(guests, jobs) : undefined,
+      ),
       ts: Math.floor(now),
     };
   }
@@ -755,7 +756,16 @@ export class RealAdapter implements Adapter {
     };
   }
 
-  async setNightly(ref: GuestRef, on: boolean, storage: string): Promise<Nightly> {
+  /** One change to the nightly job at a time: each change reads the job's machine list and writes it back. */
+  private nightlyChain: Promise<unknown> = Promise.resolve();
+
+  setNightly(ref: GuestRef, on: boolean, storage: string): Promise<Nightly> {
+    const run = this.nightlyChain.then(() => this.changeNightly(ref, on, storage));
+    this.nightlyChain = run.catch(() => {});
+    return run;
+  }
+
+  private async changeNightly(ref: GuestRef, on: boolean, storage: string): Promise<Nightly> {
     const jobs = await this.client.get<BackupJob[]>("/cluster/backup");
     const now = nightlyFor(jobs, ref.node, ref.vmid);
     if (now.on && !now.ours)
@@ -783,7 +793,8 @@ export class RealAdapter implements Adapter {
         "notes-template": "{{guestname}}, nightly",
         comment: "Made by the Homelab dashboard",
       });
-    } else if (list.length) await this.client.put(`/cluster/backup/${NIGHTLY_ID}`, { vmid: list.join(",") });
+      // enabled: someone may have paused the job in Proxmox; switching a machine on means it should run.
+    } else if (list.length) await this.client.put(`/cluster/backup/${NIGHTLY_ID}`, { vmid: list.join(","), ...(on ? { enabled: 1 } : {}) });
     else await this.client.del(`/cluster/backup/${NIGHTLY_ID}`);
     this.cache.delete("backupjobs");
     return nightlyFor(await this.client.get<BackupJob[]>("/cluster/backup"), ref.node, ref.vmid);
@@ -804,7 +815,7 @@ export class RealAdapter implements Adapter {
       return { task: upid };
     } catch (e) {
       // Dashboards installed before backups existed lack VM.Backup until the installer runs again.
-      if (e instanceof HttpError && e.status === 403)
+      if (e instanceof HttpError && e.status === 403 && e.message.includes("VM.Backup"))
         throw new HttpError(403, "The dashboard isn't allowed to make backups yet.", "Press Update on the home screen (or run the installer again); it adds that permission.");
       throw e;
     }

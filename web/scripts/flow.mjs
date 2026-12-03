@@ -92,7 +92,7 @@ await step("a link opens a machine, and nightly backups switch on", async () => 
   const sw = sheet.getByRole("switch", { name: /every night/ });
   await sw.click({ timeout: 10000 });
   await sheet.getByRole("switch", { name: /every night/, checked: true }).waitFor({ timeout: 10000 });
-  await sheet.getByText(/Keeps the newest 7; older ones are removed/).waitFor();
+  await sheet.getByText(/older ones are removed/).waitFor();
   await page.keyboard.press("Escape");
 });
 
