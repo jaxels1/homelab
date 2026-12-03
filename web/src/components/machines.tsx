@@ -17,13 +17,14 @@ function Row({ g }: { g: Guest }) {
   const busy = useLive((s) => !!s.busy[g.id]);
   const act = useLive((s) => s.guestAction);
   const open = () => useLive.getState().openGuest(g.id);
+  const risky = useLive((s) => !!s.overview?.atRisk?.includes(g.id));
   const run = g.status === "running";
   return (
     <div
       className="tr rowbtn"
       role="button"
       tabIndex={0}
-      aria-label={`${g.name}, ${STATUS_TEXT[g.status]}`}
+      aria-label={`${g.name}, ${STATUS_TEXT[g.status]}${risky ? ", uses a failing disk" : ""}`}
       onClick={open}
       onKeyDown={(e) => {
         if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
@@ -40,6 +41,8 @@ function Row({ g }: { g: Guest }) {
             <i className={`sd ${g.status}`} />
             {STATUS_TEXT[g.status]}
             {g.status === "installing" && g.progress !== undefined ? `, ${pct(g.progress)}` : ""}
+            {risky && ","}
+            {risky && <span className="alert-ink">uses a failing disk</span>}
           </small>
         </div>
       </div>

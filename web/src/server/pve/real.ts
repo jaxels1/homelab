@@ -366,8 +366,38 @@ export class RealAdapter implements Adapter {
       unprotected: await this.cached("backupjobs", 60_000, () => this.client.get<BackupJob[]>("/cluster/backup").catch(() => null)).then((jobs) =>
         jobs ? unprotected(guests, jobs) : undefined,
       ),
+      atRisk: pools.some((p) => p.atRisk) ? await this.atRiskGuests(pools, guests) : [],
       ts: Math.floor(now),
     };
+  }
+
+  /** Pools on a failing disk, with the machines that keep a disk there. Other pools as they are. */
+  private poolGuests(pools: StoragePool[], guests: Guest[]): Promise<StoragePool[]> {
+    return Promise.all(
+      pools.map(async (p) => {
+        if (!p.atRisk || !p.content.some((c) => c === "images" || c === "rootdir")) return p;
+        const vols = await this.cached(`vols:${p.id}`, 60_000, () =>
+          this.client.get<{ vmid?: number; content?: string }[]>(`/nodes/${p.node}/storage/${encodeURIComponent(p.name)}/content`).catch(() => []),
+        );
+        // Disks only: a backup stored here doesn't mean the machine runs from here.
+        const ids = new Set(vols.filter((v) => v.content === "images" || v.content === "rootdir").map((v) => Number(v.vmid)).filter(Boolean));
+        return { ...p, guests: guests.filter((g) => g.node === p.node && ids.has(g.vmid)).map((g) => g.id) };
+      }),
+    );
+  }
+
+  /** Machines with a disk, or a shared folder, on a pool whose disk is failing. */
+  private async atRiskGuests(pools: StoragePool[], guests: Guest[]): Promise<string[]> {
+    try {
+      const risky = (await this.poolGuests(pools, guests)).filter((p) => p.atRisk);
+      const shares = await this.shares(guests);
+      const viaShare = shares
+        .filter((s) => risky.some((p) => p.node === s.node && (s.pool === p.name || s.hostPath.startsWith(`/${p.name}/`))))
+        .flatMap((s) => s.mounts.map((m) => m.guest));
+      return [...new Set([...risky.flatMap((p) => p.guests ?? []), ...viaShare])];
+    } catch {
+      return [];
+    }
   }
 
   private mapPool(r: RawResource): StoragePool {
@@ -540,17 +570,7 @@ export class RealAdapter implements Adapter {
   async storage(): Promise<StorageView> {
     const ov = await this.overview();
     // For pools on a failing disk, which machines keep a disk there (the page names them).
-    const pools = await Promise.all(
-      ov.pools.map(async (p) => {
-        if (!p.atRisk || !p.content.some((c) => c === "images" || c === "rootdir")) return p;
-        const vols = await this.cached(`vols:${p.id}`, 60_000, () =>
-          this.client.get<{ vmid?: number; content?: string }[]>(`/nodes/${p.node}/storage/${encodeURIComponent(p.name)}/content`).catch(() => []),
-        );
-        // Disks only: a backup stored here doesn't mean the machine runs from here.
-        const ids = new Set(vols.filter((v) => v.content === "images" || v.content === "rootdir").map((v) => Number(v.vmid)).filter(Boolean));
-        return { ...p, guests: ov.guests.filter((g) => g.node === p.node && ids.has(g.vmid)).map((g) => g.id) };
-      }),
-    );
+    const pools = await this.poolGuests(ov.pools, ov.guests);
     return { pools, disks: ov.disks, shares: await this.shares(ov.guests) };
   }
 

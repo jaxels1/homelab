@@ -39,6 +39,11 @@ describe("insights", () => {
     expect(insights({ ...calm, tasks: [okNight] })[0].text).toMatch(/last backup went through/);
   });
 
+  it("lists the apps that use a folder on the failing disk", async () => {
+    const ov = await demo();
+    expect(ov.atRisk?.sort()).toEqual(["pve-home/lxc/104", "pve-home/lxc/105"]);
+  });
+
   it("names apps that no nightly backup covers and opens the first", async () => {
     const ov = await demo();
     expect(ov.unprotected?.length).toBeGreaterThan(0);

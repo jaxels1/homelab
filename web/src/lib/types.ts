@@ -236,6 +236,8 @@ export interface Overview {
   pendingUpdates?: number;
   /** Apps no backup job covers, by guest id. Missing when the jobs couldn't be read. */
   unprotected?: string[];
+  /** Machines with a disk or a shared folder on storage whose disk is failing, by guest id. */
+  atRisk?: string[];
   ts: number;
 }
 

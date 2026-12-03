@@ -555,6 +555,8 @@ export class DemoLab implements Adapter {
       profile: this.profile,
       pendingUpdates: this.updateItems.length,
       unprotected: unprotected(guests, this.jobs),
+      // The demo keeps machine disks on healthy storage; apps using a folder on a failing pool count.
+      atRisk: [...new Set(this.shares.filter((s) => this.pools.some((p) => p.atRisk && p.node === s.node && p.name === s.pool)).flatMap((s) => s.mounts.map((m) => m.guest)))],
       ts: this.nowSec(),
     };
   }

@@ -1,6 +1,6 @@
 "use client";
 
-import { Archive, ExternalLink, History, Minus, Monitor, Plus, Power, RotateCw, Square, SquareTerminal, Trash2 } from "lucide-react";
+import { Archive, CircleAlert, ExternalLink, History, Minus, Monitor, Plus, Power, RotateCw, Square, SquareTerminal, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errHint, errText } from "@/client/api";
@@ -459,6 +459,7 @@ export function GuestSheet() {
   const busy = useLive((s) => (id ? !!s.busy[id] : false));
   const act = useLive((s) => s.guestAction);
   // Force stop only shows while a shutdown is under way: that's when it's needed, and it can't be hit by mistake the rest of the time.
+  const risky = useLive((s) => (id ? !!s.overview?.atRisk?.includes(id) : false));
   const shuttingDown = useLive((s) => (id ? !!s.overview?.tasks.some((t) => t.target === id && t.status === "running" && /shutdown$/.test(t.type)) : false));
   const close = () => useLive.getState().openGuest(null);
   // A link like /machines?machine=pve%2Flxc%2F104 opens that machine's details once.
@@ -543,6 +544,17 @@ export function GuestSheet() {
               )
             )}
           </div>
+          {risky && (
+            <p className="note warn">
+              <CircleAlert size={15} />
+              <span>
+                Some of {show.name}&apos;s files are on a disk that&apos;s failing.{" "}
+                <Link href="/storage" onClick={close}>
+                  See what&apos;s on it
+                </Link>
+              </span>
+            </p>
+          )}
           <div className="kv">
             <div>
               <span>Status</span>
