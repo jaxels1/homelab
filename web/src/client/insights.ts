@@ -13,11 +13,10 @@ export function insights(ov: Overview): Insight[] {
   const out: Insight[] = [];
   for (const d of ov.disks) {
     if (d.health === "warning" || d.health === "failed") {
-      const pool = ov.pools.find((p) => p.atRisk && p.node === d.node);
       out.push({
         id: `disk:${d.dev}`,
-        text: `${d.dev.replace("/dev/", "")} on ${d.node} ${d.health === "failed" ? "has failed" : "may fail soon"}. ${pool ? `Move what's on ${pool.name} to another pool, then replace the disk.` : "Replace it before it takes data with it."}`,
-        action: { label: "See disk health", href: "/storage" },
+        text: `Disk ${d.dev.replace("/dev/", "")} on ${d.node} ${d.health === "failed" ? "has failed" : "may fail soon"}. Copy what's on it to a healthy disk, then replace it.`,
+        action: { label: "See what's on it", href: "/storage" },
       });
     }
   }
