@@ -1,6 +1,7 @@
 "use client";
 
-import { ChevronRight, CircleAlert, ExternalLink, Info, Search } from "lucide-react";
+import { ChevronRight, CircleAlert, ExternalLink, Info, Monitor, Search } from "lucide-react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { api, errHint, errText } from "@/client/api";
@@ -98,11 +99,14 @@ type Chosen = { password?: string };
 
 function Installing({ task, app, chosen, onDone }: { task: string; app: CatalogApp; chosen: Chosen; onDone: () => void }) {
   const { detail, lines, fresh, error } = useTask(task);
+  const embedded = useLive((s) => !!s.overview?.capabilities.embeddedConsole);
   const status = detail?.status ?? "running";
+  // Installer-based apps (TrueNAS, OpenMediaVault) still need their setup finished on the machine's screen.
+  const screen = app.kind === "vm-iso" && embedded ? detail?.result?.guest : undefined;
   return (
     <>
       <div>
-        <h3>{status === "ok" ? `${app.name} is installed` : status === "error" ? "The install stopped" : `Installing ${app.name}`}</h3>
+        <h3>{status === "ok" ? (screen ? `${app.name} is ready to set up` : `${app.name} is installed`) : status === "error" ? "The install stopped" : `Installing ${app.name}`}</h3>
         <p className="sub">{status === "running" ? "You can close this. The install keeps going and shows up under Activity." : detail?.title}</p>
       </div>
       <div className={`progress${status === "ok" ? " done" : status === "error" ? " bad" : ""}`}>
@@ -112,7 +116,20 @@ function Installing({ task, app, chosen, onDone }: { task: string; app: CatalogA
       <LogView lines={lines} fresh={fresh} tall />
       {status === "ok" && (
         <div className="donebox">
-          <b>Ready.</b>
+          {screen ? (
+            <>
+              <b>One more step: finish its installer.</b>
+              <span className="sub" style={{ margin: 0 }}>
+                {app.name} is waiting on its own screen. Open it and follow the steps there. When the installer is done, sign in like this:
+              </span>
+              <Link className="btn pri sm" href={`/screen?id=${encodeURIComponent(screen)}`} onClick={onDone} style={{ alignSelf: "flex-start" }}>
+                <Monitor size={14} />
+                Open its screen
+              </Link>
+            </>
+          ) : (
+            <b>Ready.</b>
+          )}
           {!detail?.result?.finishCommand && <SignInCard app={app} url={detail?.result?.url} chosen={chosen} />}
           {detail?.result?.finishCommand && (
             <>
@@ -122,14 +139,14 @@ function Installing({ task, app, chosen, onDone }: { task: string; app: CatalogA
               <CopyBox text={detail.result.finishCommand} />
             </>
           )}
-          {detail?.result?.consoleUrl && (
+          {!screen && detail?.result?.consoleUrl && (
             <a className="btn ghost sm" href={detail.result.consoleUrl} target="_blank" rel="noreferrer" style={{ alignSelf: "flex-start" }}>
               Open the installer console <ExternalLink size={13} />
             </a>
           )}
           <div className="acts-row">
             {detail?.result?.url && (
-              <a className="btn pri sm" href={detail.result.url} target="_blank" rel="noreferrer">
+              <a className={`btn ${screen ? "ghost" : "pri"} sm`} href={detail.result.url} target="_blank" rel="noreferrer">
                 Open {app.name} <ExternalLink size={13} />
               </a>
             )}

@@ -4,6 +4,7 @@
  * and tests can drive it with a fake clock.
  */
 import type {
+  ConsoleTicket,
   Disk,
   Guest,
   GuestAction,
@@ -524,7 +525,7 @@ export class DemoLab implements Adapter {
         { node: "pve-home", count: 24, pve: "9.1.4" },
         { node: "pve-attic", count: 12, pve: "9.1.4" },
       ],
-      capabilities: { powerProfile: true, wifi: true, oci: true, sensors: true, console: false, oneClick: true },
+      capabilities: { powerProfile: true, wifi: true, oci: true, sensors: true, console: false, embeddedConsole: true, oneClick: true },
       profile: this.profile,
       pendingUpdates: this.updateItems.length,
       ts: this.nowSec(),
@@ -660,6 +661,13 @@ export class DemoLab implements Adapter {
     this.profile = profile;
     this.profileLog.push({ t: this.nowSec(), profile });
     if (this.profileLog.length > 50) this.profileLog.shift();
+  }
+
+  async consoleTicket(ref: GuestRef): Promise<ConsoleTicket> {
+    this.tick();
+    const g = this.guest(ref);
+    if (g.status !== "running") throw conflict(`${g.name} is turned off, so there's no screen to show.`, "Start it, then try again.");
+    return { wsPath: "", password: "", demo: true };
   }
 
   async guestAction(ref: GuestRef, action: GuestAction): Promise<{ task: string }> {

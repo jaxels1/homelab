@@ -1,6 +1,7 @@
 "use client";
 
-import { ExternalLink, Minus, Plus, Power, RotateCw, Square, SquareTerminal, Trash2 } from "lucide-react";
+import { ExternalLink, Minus, Monitor, Plus, Power, RotateCw, Square, SquareTerminal, Trash2 } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api, errHint, errText } from "@/client/api";
 import { Glyph, guestIcon } from "@/client/icons";
@@ -244,6 +245,7 @@ export function GuestSheet() {
   const g = useLive((s) => (id ? s.overview?.guests.find((x) => x.id === id) : undefined));
   const host = useLive((s) => s.status?.host);
   const canConsole = useLive((s) => !!s.overview?.capabilities.console);
+  const embedded = useLive((s) => !!s.overview?.capabilities.embeddedConsole);
   const busy = useLive((s) => (id ? !!s.busy[id] : false));
   const act = useLive((s) => s.guestAction);
   const close = () => useLive.getState().openGuest(null);
@@ -294,11 +296,18 @@ export function GuestSheet() {
                 </button>
               </>
             )}
-            {cUrl && (
-              <a className="btn ghost sm" href={cUrl} target="_blank" rel="noreferrer">
-                <SquareTerminal size={14} />
-                Console
-              </a>
+            {embedded && running ? (
+              <Link className="btn ghost sm" href={`/screen?id=${encodeURIComponent(show.id)}`} onClick={close}>
+                <Monitor size={14} />
+                Show screen
+              </Link>
+            ) : (
+              cUrl && (
+                <a className="btn ghost sm" href={cUrl} target="_blank" rel="noreferrer">
+                  <SquareTerminal size={14} />
+                  Console
+                </a>
+              )
             )}
           </div>
           <div className="kv">

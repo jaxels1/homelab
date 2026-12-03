@@ -180,7 +180,7 @@ export const CATALOG: CatalogApp[] = [
     name: "TrueNAS SCALE",
     tagline: "A full NAS operating system with ZFS",
     description:
-      "Runs as its own virtual machine. The dashboard downloads the installer, makes the machine with a second disk for your files and starts it; you finish setup in the console.",
+      "Runs as its own virtual machine. The dashboard downloads the installer, makes the machine with a second disk for your files and starts it. You finish setup on its screen, right here in the dashboard.",
     category: "nas",
     icon: "database",
     kind: "vm-iso",
@@ -199,7 +199,7 @@ export const CATALOG: CatalogApp[] = [
     name: "OpenMediaVault",
     tagline: "A light NAS for small machines",
     description:
-      "A Debian-based NAS with a web interface for shares, users and plugins. Runs as its own virtual machine with a second disk for your files; you finish the installer in the console.",
+      "A Debian-based NAS with a web interface for shares, users and plugins. Runs as its own virtual machine with a second disk for your files; you finish the installer on its screen, right here in the dashboard.",
     category: "nas",
     icon: "server",
     kind: "vm-iso",

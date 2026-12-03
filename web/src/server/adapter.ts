@@ -1,4 +1,5 @@
 import type {
+  ConsoleTicket,
   GuestAction,
   GuestRef,
   InstallOptions,
@@ -26,6 +27,8 @@ export interface Adapter {
   /** Stop and delete an app the app store installed, with its disk. Shared folders are left alone. */
   uninstall(ref: GuestRef): Promise<void>;
   guestLogs(ref: GuestRef): Promise<{ lines: LogLine[]; source: string }>;
+  /** A one-time pass to show a machine's screen inside the dashboard (through the front door on the node). */
+  consoleTicket(ref: GuestRef): Promise<ConsoleTicket>;
   storage(): Promise<StorageView>;
   createShare(name: string, pool: string, node: string): Promise<Share>;
   attachShare(shareId: string, ref: GuestRef, path: string): Promise<{ needsRestart: boolean }>;

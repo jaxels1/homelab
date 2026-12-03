@@ -1,5 +1,6 @@
 import "server-only";
 import type {
+  ConsoleTicket,
   Disk,
   Guest,
   GuestAction,
@@ -301,7 +302,7 @@ export class RealAdapter implements Adapter {
       disks,
       tasks,
       updates,
-      capabilities: { powerProfile: canPower, wifi: false, oci: versionAtLeast(version, 9, 1), sensors: false, console: true, oneClick: this.helperReady() },
+      capabilities: { powerProfile: canPower, wifi: false, oci: versionAtLeast(version, 9, 1), sensors: false, console: true, embeddedConsole: this.embeddedConsole(), oneClick: this.helperReady() },
       profile,
       pendingUpdates: this.helperReady() ? (appUpdates.schedule(this.localNode()), this.warmBase(), appUpdates.pendingCount()) : 0,
       ts: Math.floor(now),
@@ -619,6 +620,26 @@ export class RealAdapter implements Adapter {
 
   /* -------------------------------------------------------------- writes */
 
+  /** True when the front door on this node can carry a machine's screen (see deploy/serve.mjs). */
+  private embeddedConsole() {
+    return process.env.STEROIDS_FRONTDOOR === "1" && power.isLocalHost(this.conn.host);
+  }
+
+  async consoleTicket(ref: GuestRef): Promise<ConsoleTicket> {
+    if (!this.embeddedConsole())
+      throw unsupported("The screen opens inside the dashboard only when it's installed on the Proxmox node.", "Use the Proxmox page for now.");
+    let r: { port: number | string; ticket: string };
+    try {
+      r = await this.client.post<{ port: number | string; ticket: string }>(`/nodes/${ref.node}/${ref.type}/${ref.vmid}/vncproxy`, { websocket: 1 });
+    } catch (e) {
+      if (e instanceof HttpError && e.status === 403)
+        throw new HttpError(403, "The dashboard isn't allowed to show screens yet.", "Update the dashboard from Settings. The update gives it that permission.");
+      throw new HttpError(409, "Couldn't open the screen. Is the machine turned on?", "Start it, then try again.");
+    }
+    const q = new URLSearchParams({ port: String(r.port), vncticket: r.ticket });
+    return { wsPath: `/console-ws/${ref.node}/${ref.type}/${ref.vmid}?${q}`, password: r.ticket };
+  }
+
   async guestAction(ref: GuestRef, action: GuestAction): Promise<{ task: string }> {
     const upid = await this.client.post<string>(`/nodes/${ref.node}/${ref.type}/${ref.vmid}/status/${action}`);
     return { task: upid };
@@ -931,7 +952,7 @@ export class RealAdapter implements Adapter {
       const s = await c.post<string>(`/nodes/${node}/qemu/${vmid}/status/start`);
       await c.waitTask(s, sub(0.9));
       const consoleUrl = `${c.origin.origin}/?console=kvm&novnc=1&vmid=${vmid}&vmname=${encodeURIComponent(hostname)}&node=${node}&resize=off`;
-      log(`${req.name} is booting its installer. Open the console to finish setup.`, 1);
+      log(`${req.name} is booting its installer. Open its screen to finish setup.`, 1);
       return { guest: gid, consoleUrl };
     }
 

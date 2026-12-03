@@ -511,6 +511,22 @@ dialog.palette::backdrop { background: rgba(var(--sh), 0.45); }
 .donebox { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: 14px; border: 1px solid var(--accent-edge); background: var(--accent-soft); }
 .donebox b { font-weight: 500; }
 
+/* A machine's screen inside the dashboard */
+.screenpage { display: flex; flex-direction: column; gap: 12px; margin-top: 20px; height: calc(100vh - 140px); height: calc(100dvh - 140px); min-height: 360px; }
+.screenbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.screenbar .acts { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+.screenname { display: flex; flex-direction: column; min-width: 0; }
+.screenname b { font-weight: 500; font-size: 16px; }
+.screenname span { color: var(--mute); font-size: 12.5px; }
+.screenframe { position: relative; flex: 1; min-height: 0; border-radius: var(--r-lg); border: 1px solid var(--line-2); background: #000; overflow: clip; }
+.screenframe:fullscreen { border-radius: 0; border: 0; }
+.screenstage { position: absolute; inset: 0; }
+.screenmsg { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; text-align: center; color: #d8d8d8; font-size: 14px; }
+.screenmsg b { font-weight: 500; color: #fff; }
+.screenmsg p { max-width: 46ch; margin: 0; }
+.screenmsg.demo { align-items: flex-start; justify-content: flex-start; text-align: left; padding: 28px; background: #0a2a4a; color: #e8eef5; }
+.screenmsg.demo .mono { color: #fff; }
+
 /* Machines */
 .filters { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 22px; }
 .table { margin-top: 14px; border-radius: var(--r-lg); border: 1px solid var(--line); background: linear-gradient(180deg, rgba(var(--sf-hi), 0.8), rgba(var(--sf-lo), 0.88)); overflow: hidden; }

@@ -10,6 +10,7 @@ import { readFileSync } from "node:fs";
 import http from "node:http";
 import https from "node:https";
 import path from "node:path";
+import tls from "node:tls";
 import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -100,15 +101,92 @@ function handler(req, res) {
   res.end();
 }
 
+/* ---------- a machine's screen ---------- */
+
+/**
+ * Check a console websocket path: /console-ws/{node}/{qemu|lxc}/{vmid}?port=59xx&vncticket=...
+ * Returns the Proxmox path to connect to, or null. Strict so nothing else on Proxmox can be reached this way.
+ */
+export function consoleTarget(url) {
+  let u;
+  try {
+    u = new URL(url || "", "https://x");
+  } catch {
+    return null;
+  }
+  const m = /^\/console-ws\/([A-Za-z0-9][A-Za-z0-9.-]{0,62})\/(qemu|lxc)\/(\d{3,9})$/.exec(u.pathname);
+  if (!m) return null;
+  const port = u.searchParams.get("port") || "";
+  const ticket = u.searchParams.get("vncticket") || "";
+  if (!/^59\d\d$/.test(port)) return null;
+  if (!/^PVEVNC:[A-Za-z0-9+/=:._-]{8,2048}$/.test(ticket)) return null;
+  const [, node, type, vmid] = m;
+  return `/api2/json/nodes/${node}/${type}/${vmid}/vncwebsocket?port=${port}&vncticket=${encodeURIComponent(ticket)}`;
+}
+
+/** Only a page served by this dashboard may open a console (stops other sites using the sign-in cookie). */
+export function sameOrigin(origin, host) {
+  if (!origin || !host) return false;
+  try {
+    return new URL(origin).host === host;
+  } catch {
+    return false;
+  }
+}
+
+function refuse(socket, status, text) {
+  socket.end(`HTTP/1.1 ${status} ${text}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+}
+
+/** Join the browser's websocket to the machine's screen on Proxmox, signed with the dashboard's token. */
+export function upgrade(req, socket, head) {
+  socket.on("error", () => socket.destroy());
+  const target = consoleTarget(req.url);
+  if (!target) return refuse(socket, 404, "Not Found");
+  if (!readSession(cookie(req, COOKIE))) return refuse(socket, 401, "Unauthorized");
+  if (!sameOrigin(req.headers.origin, req.headers.host)) return refuse(socket, 403, "Forbidden");
+  const { PVE_HOST, PVE_TOKEN_ID, PVE_TOKEN_SECRET } = process.env;
+  if (!PVE_HOST || !PVE_TOKEN_ID || !PVE_TOKEN_SECRET) return refuse(socket, 503, "Service Unavailable");
+
+  const [host, port = "8006"] = PVE_HOST.split(":");
+  const up = tls.connect({ host, port: Number(port), servername: /^[\d.]+$/.test(host) ? undefined : host, rejectUnauthorized: process.env.PVE_INSECURE_TLS !== "true" });
+  up.setTimeout(15_000, () => up.destroy());
+  up.on("error", () => {
+    if (!socket.destroyed) refuse(socket, 502, "Bad Gateway");
+    up.destroy();
+  });
+  up.on("secureConnect", () => {
+    up.setTimeout(0);
+    const lines = [
+      `GET ${target} HTTP/1.1`,
+      `Host: ${PVE_HOST}`,
+      "Upgrade: websocket",
+      "Connection: Upgrade",
+      `Sec-WebSocket-Key: ${req.headers["sec-websocket-key"] || ""}`,
+      `Sec-WebSocket-Version: ${req.headers["sec-websocket-version"] || "13"}`,
+      `Authorization: PVEAPIToken=${PVE_TOKEN_ID}=${PVE_TOKEN_SECRET}`,
+    ];
+    const proto = req.headers["sec-websocket-protocol"];
+    if (proto && /^[A-Za-z0-9, ._-]+$/.test(proto)) lines.push(`Sec-WebSocket-Protocol: ${proto}`);
+    up.write(lines.join("\r\n") + "\r\n\r\n");
+    if (head?.length) up.write(head);
+    up.pipe(socket);
+    socket.pipe(up);
+  });
+  socket.on("close", () => up.destroy());
+  up.on("close", () => socket.destroy());
+}
+
 function main() {
   if (SECRET.length < 32) {
     console.error("STEROIDS_AUTH_SECRET is missing or too short. Run install.sh again.");
     process.exit(1);
   }
-  const tls = { cert: readFileSync(path.join(TLS_DIR, "cert.pem")), key: readFileSync(path.join(TLS_DIR, "key.pem")), minVersion: "TLSv1.2" };
+  const certs = { cert: readFileSync(path.join(TLS_DIR, "cert.pem")), key: readFileSync(path.join(TLS_DIR, "key.pem")), minVersion: "TLSv1.2" };
 
   const app = fork(path.join(here, "app", "server.js"), [], {
-    env: { ...process.env, PORT: String(APP_PORT), HOSTNAME: "127.0.0.1", NODE_ENV: "production" },
+    // STEROIDS_FRONTDOOR tells the app that machine screens can be shown inside the dashboard.
+    env: { ...process.env, PORT: String(APP_PORT), HOSTNAME: "127.0.0.1", NODE_ENV: "production", STEROIDS_FRONTDOOR: "1" },
     stdio: "inherit",
   });
   app.on("exit", (code, sig) => {
@@ -121,7 +199,8 @@ function main() {
       process.exit(0);
     });
 
-  const server = https.createServer(tls, handler);
+  const server = https.createServer(certs, handler);
+  server.on("upgrade", upgrade);
   server.headersTimeout = 30_000;
   server.listen(PORT, () => console.log(`Dashboard listening on https://0.0.0.0:${PORT}`));
 }

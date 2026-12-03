@@ -21,6 +21,8 @@ export const DASHBOARD_PRIVS = [
   "VM.Config.CDROM",
   "VM.Config.HWType",
   "VM.GuestAgent.Audit",
+  // The screen of a machine, shown inside the dashboard (installers like TrueNAS's need it).
+  "VM.Console",
   "Datastore.Audit",
   "Datastore.AllocateSpace",
   "Datastore.AllocateTemplate",

@@ -17,6 +17,8 @@ export interface Capabilities {
   sensors: boolean;
   /** Link to the Proxmox web console for a guest. */
   console: boolean;
+  /** A machine's screen opens inside the dashboard (installed on the node, behind its front door). */
+  embeddedConsole?: boolean;
   /** Apps install with no pasted command (the root helper on the node, or the demo). Also enables chosen passwords. */
   oneClick?: boolean;
 }
@@ -196,6 +198,15 @@ export interface UpdateItem {
   /** What changed, for a dashboard release. */
   notes?: string;
   url?: string;
+}
+
+/** Where the browser connects to see a machine's screen, and the one-time password for it. */
+export interface ConsoleTicket {
+  /** Path on the dashboard, such as /console-ws/pve/qemu/105?port=5900&vncticket=... */
+  wsPath: string;
+  password: string;
+  /** The demo has no real screen; the page draws a stand-in. */
+  demo?: boolean;
 }
 
 export interface UpdatesView {
