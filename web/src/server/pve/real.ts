@@ -759,7 +759,9 @@ export class RealAdapter implements Adapter {
   }
 
   async guestAction(ref: GuestRef, action: GuestAction): Promise<{ task: string }> {
-    const upid = await this.client.post<string>(`/nodes/${ref.node}/${ref.type}/${ref.vmid}/status/${action}`);
+    // A shutdown in progress holds the machine's lock, so a force stop must call it off (Proxmox 8.1 and later).
+    const body = action === "stop" && versionAtLeast(await this.pveVersion(), 8, 1) ? { "overrule-shutdown": 1 } : undefined;
+    const upid = await this.client.post<string>(`/nodes/${ref.node}/${ref.type}/${ref.vmid}/status/${action}`, body);
     return { task: upid };
   }
 

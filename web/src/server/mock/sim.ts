@@ -851,9 +851,11 @@ export class DemoLab implements Adapter {
     const g = this.guest(ref);
     const pfx = g.type === "qemu" ? "qm" : "vz";
     const busy = ["starting", "stopping", "installing"].includes(g.status);
-    if (busy) throw conflict(`${g.name} is busy ${g.status}. Try again in a few seconds.`);
+    // Force stop may cut a shutdown short, like Proxmox's overrule-shutdown.
+    const cutShort = action === "stop" && g.status === "stopping";
+    if (busy && !cutShort) throw conflict(`${g.name} is busy ${g.status}. Try again in a few seconds.`);
     if (action === "start" && g.status === "running") throw conflict(`${g.name} is already running.`);
-    if (action !== "start" && g.status !== "running") throw conflict(`${g.name} isn't running.`);
+    if (action !== "start" && g.status !== "running" && !cutShort) throw conflict(`${g.name} isn't running.`);
 
     const line = (s: string) => s;
     if (action === "start") {

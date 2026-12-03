@@ -458,6 +458,8 @@ export function GuestSheet() {
   const embedded = useLive((s) => !!s.overview?.capabilities.embeddedConsole);
   const busy = useLive((s) => (id ? !!s.busy[id] : false));
   const act = useLive((s) => s.guestAction);
+  // Force stop only shows while a shutdown is under way: that's when it's needed, and it can't be hit by mistake the rest of the time.
+  const shuttingDown = useLive((s) => (id ? !!s.overview?.tasks.some((t) => t.target === id && t.status === "running" && /shutdown$/.test(t.type)) : false));
   const close = () => useLive.getState().openGuest(null);
   // A link like /machines?machine=pve%2Flxc%2F104 opens that machine's details once.
   useEffect(() => {
@@ -499,7 +501,7 @@ export function GuestSheet() {
                 {busy ? <Spinner size={13} /> : <Power size={14} />}Start
               </button>
             )}
-            {running && (
+            {running && !shuttingDown && (
               <>
                 <button className="btn ghost sm" type="button" disabled={busy} onClick={() => act(show, "reboot")}>
                   <RotateCw size={14} />
@@ -509,9 +511,16 @@ export function GuestSheet() {
                   <Power size={14} />
                   Shut down
                 </button>
-                <button className="btn danger sm" type="button" disabled={busy} onClick={() => act(show, "stop")} title="Like pulling the plug. Use when shutting down hangs.">
+              </>
+            )}
+            {shuttingDown && (
+              <>
+                <span className="muted shutnote">
+                  <Spinner size={13} /> Shutting down
+                </span>
+                <button className="btn danger sm" type="button" disabled={busy} onClick={() => act(show, "stop")} title="Like pulling the plug. Unsaved work inside it is lost.">
                   <Square size={13} />
-                  Force stop
+                  Taking too long? Force stop
                 </button>
               </>
             )}

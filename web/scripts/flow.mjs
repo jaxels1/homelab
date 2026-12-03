@@ -68,6 +68,15 @@ await step("start a stopped machine from its sheet", async () => {
   await sheet.getByText("Running", { exact: true }).waitFor({ timeout: 15000 });
 });
 
+await step("force stop shows only while shutting down", async () => {
+  const sheet = page.getByRole("dialog", { name: /nas-backup/ });
+  if (await sheet.getByRole("button", { name: /Force stop/ }).count()) throw new Error("Force stop shows on a running machine");
+  await sheet.getByRole("button", { name: "Shut down" }).click();
+  await sheet.getByRole("button", { name: /Force stop/ }).click({ timeout: 3000 });
+  await sheet.getByText("Stopped", { exact: true }).waitFor({ timeout: 15000 });
+  await page.keyboard.press("Escape");
+});
+
 await step("command palette finds an app to install", async () => {
   await page.keyboard.press("Control+k");
   await page.keyboard.type("vaultwarden");
