@@ -1,4 +1,5 @@
 import type {
+  BackupsView,
   ConsoleTicket,
   GuestAction,
   GuestRef,
@@ -26,6 +27,10 @@ export interface Adapter {
   setLauncher(ref: GuestRef, url: string | null): Promise<void>;
   /** Stop and delete an app the app store installed, with its disk. Shared folders are left alone. */
   uninstall(ref: GuestRef): Promise<void>;
+  /** Saved copies of a machine, and where a new one can go. */
+  backups(ref: GuestRef): Promise<BackupsView>;
+  /** Save a copy of a machine now, while it keeps running. */
+  backupNow(ref: GuestRef, storage: string): Promise<{ task: string }>;
   guestLogs(ref: GuestRef): Promise<{ lines: LogLine[]; source: string }>;
   /** A one-time pass to show a machine's screen inside the dashboard (through the front door on the node). */
   consoleTicket(ref: GuestRef): Promise<ConsoleTicket>;

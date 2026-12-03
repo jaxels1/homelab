@@ -76,6 +76,16 @@ await step("command palette finds an app to install", async () => {
   await page.waitForURL(/app=vaultwarden/);
 });
 
+await step("back up a machine from its details", async () => {
+  await page.goto(base + "/machines", { waitUntil: "networkidle" });
+  await page.getByRole("button", { name: /^Jellyfin/ }).first().click();
+  const sheet = page.getByRole("dialog", { name: /Jellyfin/ });
+  await sheet.getByRole("button", { name: "Back up now" }).click({ timeout: 10000 });
+  await sheet.getByRole("button", { name: "Back up now" }).waitFor({ timeout: 20000 });
+  await sheet.getByText("From the dashboard").waitFor({ timeout: 10000 });
+  await page.keyboard.press("Escape");
+});
+
 await step("search finds a CasaOS store app and installs it", async () => {
   await page.goto(base + "/", { waitUntil: "networkidle" });
   await page.getByRole("button", { name: /^Search/ }).click();

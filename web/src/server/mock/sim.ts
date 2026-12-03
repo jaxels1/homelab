@@ -4,6 +4,8 @@
  * and tests can drive it with a fake clock.
  */
 import type {
+  Backup,
+  BackupsView,
   ConsoleTicket,
   Disk,
   Guest,
@@ -168,6 +170,8 @@ export class DemoLab implements Adapter {
   private shares: Share[];
   private wifi: { ssid: string; address: string } | null = null;
   private pid = 0x4a10;
+  /** Saved copies by guest id, filled with a few nightly ones the first time a machine is asked about. */
+  private backupsBy = new Map<string, Backup[]>();
 
   constructor(now: () => number = Date.now) {
     this.now = now;
@@ -580,6 +584,71 @@ export class DemoLab implements Adapter {
   async storage(): Promise<StorageView> {
     this.tick();
     return { pools: this.pools.map((p) => ({ ...p })), disks: this.disks.map((d) => ({ ...d })), shares: this.shares.map((s) => ({ ...s, mounts: [...s.mounts] })) };
+  }
+
+  // ---------------------------------------------------------------- backups
+
+  /** Pools on a node that take backups (content "backup"). */
+  private backupPools(node: string) {
+    return this.pools.filter((p) => p.node === node && p.content.includes("backup") && p.active);
+  }
+
+  private backupSize(g: SimGuest) {
+    return Math.max(256 * MiB, Math.round(g.maxdisk * (0.18 + hash(g.seed, 7) * 0.2)));
+  }
+
+  async backups(ref: GuestRef): Promise<BackupsView> {
+    this.tick();
+    const g = this.guest(ref);
+    const pools = this.backupPools(g.node);
+    if (!this.backupsBy.has(g.id)) {
+      // Three nights of the nightly job, on the first pool that takes backups.
+      const night = Math.floor(this.nowSec() / 86400) * 86400 - 5 * 3600;
+      const size = this.backupSize(g);
+      const list: Backup[] = [];
+      if (pools.length && !g.template)
+        for (const k of [1, 2, 3])
+          list.push({
+            volid: `${pools[0].name}:backup/vzdump-${g.type}-${g.vmid}-night-${k}.tar.zst`,
+            storage: pools[0].name,
+            time: night - (k - 1) * 86400,
+            size: Math.round(size * (1 - k * 0.01)),
+            notes: "Nightly backup",
+          });
+      this.backupsBy.set(g.id, list);
+    }
+    return {
+      backups: [...(this.backupsBy.get(g.id) ?? [])].sort((a, b) => b.time - a.time),
+      targets: pools.map((p) => ({ id: p.name, name: p.name, free: p.total - p.used, atRisk: p.atRisk })).sort((a, b) => b.free - a.free),
+    };
+  }
+
+  async backupNow(ref: GuestRef, storage: string): Promise<{ task: string }> {
+    this.tick();
+    const g = this.guest(ref);
+    if (g.status === "installing") throw conflict(`${g.name} is still installing. Back it up once it's done.`);
+    const pool = this.backupPools(g.node).find((p) => p.name === storage);
+    if (!pool) throw badRequest(`${storage} can't hold backups on ${g.node}. Pick another place.`);
+    await this.backups(ref);
+    const size = this.backupSize(g);
+    if (size > pool.total - pool.used) throw conflict(`${pool.name} is too full for a copy of ${g.name}.`, "Free some space or pick another place.");
+    const st = this.startTask({
+      node: g.node,
+      type: "vzdump",
+      target: g.id,
+      title: taskTitle("vzdump", String(g.vmid), g.name),
+      steps: [
+        [400, `Starting a backup of ${g.name} to ${pool.name}`, 0.05],
+        [1600, g.status === "running" ? "Taking a snapshot so it can keep running" : "It's stopped, so copying it as it is", 0.2],
+        [4200, `Copied ${Math.round(size / MiB)} MB`, 0.8],
+        [5600, "Backup finished", 1],
+      ],
+      onDone: () => {
+        pool.used += size;
+        this.backupsBy.get(g.id)?.push({ volid: `${pool.name}:backup/vzdump-${g.type}-${g.vmid}-${this.nowSec()}.tar.zst`, storage: pool.name, time: this.nowSec(), size, notes: "From the dashboard" });
+      },
+    });
+    return { task: st.task.id };
   }
 
   async guestLogs(ref: GuestRef): Promise<{ lines: LogLine[]; source: string }> {

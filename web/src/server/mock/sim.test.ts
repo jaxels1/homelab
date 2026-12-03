@@ -112,6 +112,22 @@ describe("demo lab", () => {
     expect(Math.min(...perf.coreClocks!)).toBeGreaterThanOrEqual(3.6);
   });
 
+  it("backs a machine up and lists the new copy first", async () => {
+    const c = clock();
+    const lab = new DemoLab(c.now);
+    const ref = { node: "pve-home", type: "lxc" as const, vmid: 104 };
+    const before = await lab.backups(ref);
+    expect(before.backups.length).toBe(3);
+    expect(before.targets.map((t) => t.name)).toContain("local");
+    await expect(lab.backupNow(ref, "tank")).rejects.toThrow(/can't hold backups/);
+    const { task } = await lab.backupNow(ref, "local");
+    c.advance(7000);
+    expect((await lab.task(task, 0)).status).toBe("ok");
+    const after = await lab.backups(ref);
+    expect(after.backups.length).toBe(4);
+    expect(after.backups[0].notes).toBe("From the dashboard");
+  });
+
   it("returns an hour of history ending now", async () => {
     const lab = new DemoLab(clock().now);
     const h = await lab.history("pve-home", "hour");

@@ -1,5 +1,7 @@
 import "server-only";
 import type {
+  Backup,
+  BackupsView,
   ConsoleTicket,
   Disk,
   Guest,
@@ -721,6 +723,42 @@ export class RealAdapter implements Adapter {
       if (url) c.launchers[id] = url;
       else delete c.launchers[id];
     });
+  }
+
+  async backups(ref: GuestRef): Promise<BackupsView> {
+    const ov = await this.overview();
+    const pools = ov.pools.filter((p) => p.node === ref.node && p.active && p.content.includes("backup"));
+    const lists = await Promise.all(
+      pools.map((p) =>
+        this.client
+          .get<{ volid: string; ctime?: number; size?: number; notes?: string; protected?: number | boolean }[]>(`/nodes/${ref.node}/storage/${encodeURIComponent(p.name)}/content`, {
+            content: "backup",
+            vmid: ref.vmid,
+          })
+          .then((items) =>
+            items.map((b): Backup => ({ volid: b.volid, storage: p.name, time: b.ctime ?? 0, size: b.size ?? 0, notes: b.notes || undefined, protected: !!b.protected })),
+          )
+          .catch((): Backup[] => []),
+      ),
+    );
+    return {
+      backups: lists.flat().sort((a, b) => b.time - a.time),
+      targets: pools.map((p) => ({ id: p.name, name: p.name, free: p.total - p.used, atRisk: p.atRisk })).sort((a, b) => b.free - a.free),
+    };
+  }
+
+  async backupNow(ref: GuestRef, storage: string): Promise<{ task: string }> {
+    const { targets } = await this.backups(ref);
+    if (!targets.some((t) => t.name === storage)) throw badRequest(`${storage} can't hold backups on ${ref.node}. Pick another place.`);
+    // Snapshot mode keeps the machine running while it's copied; zstd is fast and small.
+    const upid = await this.client.post<string>(`/nodes/${ref.node}/vzdump`, {
+      vmid: ref.vmid,
+      storage,
+      mode: "snapshot",
+      compress: "zstd",
+      "notes-template": "{{guestname}}, from the dashboard",
+    });
+    return { task: upid };
   }
 
   async uninstall(ref: GuestRef): Promise<void> {

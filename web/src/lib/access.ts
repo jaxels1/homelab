@@ -23,6 +23,8 @@ export const DASHBOARD_PRIVS = [
   "VM.GuestAgent.Audit",
   // The screen of a machine, shown inside the dashboard (installers like TrueNAS's need it).
   "VM.Console",
+  // "Back up now" on a machine (Proxmox's vzdump).
+  "VM.Backup",
   "Datastore.Audit",
   "Datastore.AllocateSpace",
   "Datastore.AllocateTemplate",

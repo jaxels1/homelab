@@ -1,15 +1,15 @@
 "use client";
 
-import { ExternalLink, Minus, Monitor, Plus, Power, RotateCw, Square, SquareTerminal, Trash2 } from "lucide-react";
+import { Archive, ExternalLink, Minus, Monitor, Plus, Power, RotateCw, Square, SquareTerminal, Trash2 } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errHint, errText } from "@/client/api";
 import { GuestGlyph } from "@/client/icons";
 import { guestKind, useLive } from "@/client/store";
 import { CATALOG_BY_ID, signInFor } from "@/lib/catalog";
-import { bytes, duration, gb, pct, plural } from "@/lib/format";
-import type { Guest, LogLine } from "@/lib/types";
-import { LogView } from "./tasks";
+import { ago, bytes, duration, gb, pct, plural } from "@/lib/format";
+import type { BackupsView, Guest, LogLine } from "@/lib/types";
+import { LogView, useTask } from "./tasks";
 import { Meter, Sheet, Spinner } from "./ui";
 
 export const STATUS_TEXT: Record<Guest["status"], string> = {
@@ -182,6 +182,107 @@ function Logs({ g }: { g: Guest }) {
         Logs {state && <small>{state.source}</small>}
       </h3>
       {err ? <p className="err">{err}</p> : <LogView lines={state?.lines ?? []} empty={state ? "No log lines yet." : "Loading…"} />}
+    </div>
+  );
+}
+
+/** Saved copies of this machine, and a button to make one now. */
+function Backups({ g }: { g: Guest }) {
+  const toast = useLive((s) => s.toast);
+  const [view, setView] = useState<BackupsView | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [target, setTarget] = useState("");
+  const [task, setTask] = useState<string | null>(null);
+  const [all, setAll] = useState(false);
+  const followed = useTask(task);
+  const load = useCallback(() => {
+    api<BackupsView>(`/api/guests/backups?id=${encodeURIComponent(g.id)}`)
+      .then((v) => {
+        setView(v);
+        setTarget((t) => t || (v.targets.find((x) => !x.atRisk) ?? v.targets[0])?.name || "");
+      })
+      .catch((e) => setErr(errText(e)));
+  }, [g.id]);
+  useEffect(load, [load]);
+  // The backup is running until its task says otherwise; when it ends, reload the list once.
+  const done = followed.detail?.status;
+  const finished = !!task && !!done && done !== "running";
+  const busy = !!task && !finished;
+  const handled = useRef<string | null>(null);
+  useEffect(() => {
+    if (!finished || handled.current === task) return;
+    handled.current = task;
+    if (done === "ok") toast({ text: `${g.name} is backed up` });
+    load();
+  }, [finished, done, task, g.name, toast, load]);
+
+  const start = async () => {
+    setErr(null);
+    try {
+      const r = await api<{ task: string }>("/api/guests/backups", { body: { id: g.id, storage: target } });
+      setTask(r.task);
+      toast({ text: `Backing up ${g.name}`, sub: "It keeps running while it's copied.", action: { label: "Show log", run: () => useLive.getState().openActivity(r.task) } });
+    } catch (e) {
+      setErr([errText(e), errHint(e)].filter(Boolean).join(" "));
+    }
+  };
+
+  const latest = view?.backups[0];
+  const shown = all ? view?.backups : view?.backups.slice(0, 3);
+  const tgt = view?.targets.find((t) => t.name === target);
+  return (
+    <div className="blk" id="guest-backups">
+      <h3>
+        Backups {view && <small>{view.backups.length ? `Last one ${ago(latest!.time)}` : "None yet"}</small>}
+      </h3>
+      {!view && !err && <p className="sub">Loading…</p>}
+      {view && view.targets.length === 0 && <p className="sub">No storage on {g.node} is set up to hold backups. Add one in Proxmox under Datacenter, then Storage, with the content type Backup.</p>}
+      {view && view.targets.length > 0 && (
+        <div className="trow2">
+          <div className="tt2">
+            <small>
+              A full copy of {g.name} you can go back to if an update or a change goes wrong. It keeps running while it&apos;s copied.
+              {tgt?.atRisk ? " The disk behind this storage is failing; pick another if you can." : ""}
+            </small>
+          </div>
+          <div className="acts-row" style={{ margin: 0, flexWrap: "nowrap" }}>
+            {view.targets.length > 1 && (
+              <select className="minisel" value={target} onChange={(e) => setTarget(e.target.value)} aria-label="Where to keep the backup">
+                {view.targets.map((t) => (
+                  <option key={t.name} value={t.name}>
+                    {t.name}, {bytes(t.free)} free
+                  </option>
+                ))}
+              </select>
+            )}
+            <button className="btn ghost sm" type="button" onClick={start} disabled={busy || !target}>
+              {busy ? <Spinner size={13} /> : <Archive size={14} />}
+              {busy ? "Backing up" : "Back up now"}
+            </button>
+          </div>
+        </div>
+      )}
+      {err && <p className="err">{err}</p>}
+      {shown && shown.length > 0 && (
+        <div className="trows">
+          {shown.map((b) => (
+            <div key={b.volid} className="trow">
+              <span>
+                {ago(b.time)}
+                {b.notes ? <small style={{ display: "block", color: "var(--mute)" }}>{b.notes}</small> : null}
+              </span>
+              <span className="muted">{b.storage}</span>
+              <b>{bytes(b.size)}</b>
+            </div>
+          ))}
+        </div>
+      )}
+      {view && view.backups.length > 3 && (
+        <button type="button" className="linkbtn" onClick={() => setAll((v) => !v)}>
+          {all ? "Show fewer" : `Show all ${view.backups.length}`}
+        </button>
+      )}
+      {view && view.backups.length > 0 && <p className="sub">To go back to a backup, open {g.name} in the Proxmox page, then Backup, pick one and press Restore.</p>}
     </div>
   );
 }
@@ -359,6 +460,7 @@ export function GuestSheet() {
           </div>
           {show.app?.id && CATALOG_BY_ID[show.app.id] && <SignInHelp g={show} />}
           <Resources key={`${show.id}:${show.cores}:${show.maxmem}`} g={show} />
+          {!show.template && <Backups key={`b:${show.id}`} g={show} />}
           <Launcher key={`l:${show.id}`} g={show} />
           <Logs key={`g:${show.id}`} g={show} />
           {show.tags.includes("steroids") && <Uninstall key={`u:${show.id}`} g={show} onDone={close} />}

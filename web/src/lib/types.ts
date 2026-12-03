@@ -103,6 +103,24 @@ export interface StoragePool {
   atRisk?: boolean;
 }
 
+/** One saved copy of a machine, made by Proxmox's backup tool. */
+export interface Backup {
+  /** Proxmox volume id, like `local:backup/vzdump-lxc-104-2026_12_02-03_00_01.tar.zst` */
+  volid: string;
+  storage: string;
+  /** Unix seconds */
+  time: number;
+  size: number;
+  notes?: string;
+  protected?: boolean;
+}
+
+export interface BackupsView {
+  backups: Backup[];
+  /** Pools on the machine's node that can hold backups, most free space first. */
+  targets: { id: string; name: string; free: number; atRisk?: boolean }[];
+}
+
 export type DiskHealth = "ok" | "warning" | "failed" | "unknown";
 
 export interface Disk {
