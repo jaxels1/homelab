@@ -89,8 +89,10 @@ export function LogView({ lines, fresh, tall, empty = "Waiting for the first lin
 
 export function TaskStatusLine({ t }: { t: Task }) {
   if (t.status === "running") return <>Running, started {ago(t.start)}</>;
-  const took = t.end ? duration(t.end - t.start) : "";
-  if (t.status === "error") return <>Failed {ago(t.end ?? t.start)}{t.exit ? `: ${explainFailure(t.exit) ?? t.exit}` : ""}</>;
+  const secs = t.end ? t.end - t.start : 0;
+  const took = !t.end ? "" : secs < 2 ? "a second" : secs < 60 ? `${Math.round(secs)} seconds` : duration(secs);
+  // Callers add ", node" or ". Started…" after this, so drop the reason's own full stop.
+  if (t.status === "error") return <>Failed {ago(t.end ?? t.start)}{t.exit ? `: ${(explainFailure(t.exit) ?? t.exit).replace(/\.\s*$/, "")}` : ""}</>;
   return <>Done {ago(t.end ?? t.start)}{took ? `, took ${took}` : ""}</>;
 }
 

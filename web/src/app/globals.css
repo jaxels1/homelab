@@ -650,7 +650,8 @@ dialog.palette::backdrop { background: rgba(var(--sh), 0.45); }
   .stp[aria-current="step"] .lab { display: inline; }
   .form2, .form3, .choice, .kv { grid-template-columns: minmax(0, 1fr); }
   .setgrid { grid-template-columns: minmax(0, 1fr); }
-  .setnav { position: static; flex-direction: row; overflow-x: auto; }
+  .setnav { position: static; flex-direction: row; overflow-x: auto; scrollbar-width: none; margin-inline: -4px; }
+  .setnav a { white-space: nowrap; flex: none; }
   .noderow { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); }
   .noderow .hide-m { display: none; }
 }
@@ -675,8 +676,10 @@ dialog.palette::backdrop { background: rgba(var(--sh), 0.45); }
   .tr { grid-template-columns: minmax(0, 1fr) auto; }
   .tr .c-type, .tr .c-cpu, .tr .c-mem, .tr .c-ip, .tr.th { display: none; }
   .tiers { grid-template-columns: minmax(0, 1fr); }
-  .diskrow { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .diskrow { grid-template-columns: auto minmax(0, 1fr); align-items: start; row-gap: 8px; }
   .diskrow .hide-s { display: none; }
+  .diskrow b { white-space: normal; }
+  .diskrow > .pill { grid-column: 2; justify-self: start; }
   .sharerow { grid-template-columns: auto minmax(0, 1fr); align-items: start; }
   .sharerow > .btn { grid-column: 2; justify-self: start; }
   .feature { grid-template-columns: minmax(0, 1fr); }
@@ -753,3 +756,12 @@ html[data-mode="light"] .w, html[data-mode="light"] .card { box-shadow: inset 0 
 
 /* Small inline picker, e.g. where a backup goes */
 .minisel { height: 32px; max-width: 220px; border-radius: 9px; border: 1px solid var(--line-2); background: var(--field); color: var(--ink); padding: 0 8px; font-size: 12.5px; }
+
+/* Fingers need bigger targets than mouse pointers. */
+@media (max-width: 680px), (pointer: coarse) {
+  .iconbtn.sm { width: 36px; height: 36px; border-radius: 10px; }
+  .seg { border-radius: 19px; }
+  .seg button { height: 34px; border-radius: 17px; }
+  .advtoggle { min-height: 40px; }
+  .ins-act { padding-block: 6px; margin-top: 4px; }
+}
