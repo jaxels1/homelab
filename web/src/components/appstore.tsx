@@ -14,6 +14,8 @@ import { LogView, useTask } from "./tasks";
 import { CopyBox, Sheet, Spinner, Switch } from "./ui";
 
 const KIND: Record<CatalogApp["kind"], string> = { oci: "Container", compose: "Container with Docker", "vm-iso": "Virtual machine" };
+/** The installer choice meaning "download the newest version for me". */
+const LATEST = "__latest";
 const TIER: Record<Tier, string> = { light: "Light", standard: "Standard", heavy: "Heavy" };
 
 function AppCard({ a, installed, onOpen }: { a: CatalogApp; installed: number; onOpen: () => void }) {
@@ -178,6 +180,7 @@ function InstallForm({ app, onStarted }: { app: CatalogApp; onStarted: (task: st
   const [sharePath, setSharePath] = useState(app.dataPath ?? "/data");
   const [iso, setIso] = useState("");
   const [isoUrl, setIsoUrl] = useState("");
+  const [dataDisk, setDataDisk] = useState(app.dataDiskGB ?? 0);
   const [err, setErr] = useState<{ m: string; h?: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const oneClick = useLive((s) => !!s.overview?.capabilities.oneClick);
@@ -202,7 +205,16 @@ function InstallForm({ app, onStarted }: { app: CatalogApp; onStarted: (task: st
         const st = o.storages.filter((s) => s.node === n?.name && !s.atRisk).sort((a, b) => b.free - a.free)[0] ?? o.storages.find((s) => s.node === n?.name);
         if (st) setStorage(st.id);
         setBridge(o.bridges[0] ?? "");
-        setIso(o.isos.find((i) => app.isoFile && i.name.includes(app.isoFile.split(/[-_.]/)[0]))?.volid ?? "");
+        // Download the newest installer by default; fall back to one already on the host, then to a pasted link.
+        const haveNewest = o.latestIso && o.isos.find((i) => i.name === o.latestIso!.name);
+        setIso(haveNewest ? haveNewest.volid : o.latestIso ? LATEST : (o.isos.find((i) => app.isoFile && i.name.includes(app.isoFile.split(/[-_.]/)[0]))?.volid ?? ""));
+        // Start with a size that fits the machine's free memory.
+        if (n && app.resources.standard.memoryMB * 1024 ** 2 > n.memFree) {
+          setTier("light");
+          setCores(app.resources.light.cores);
+          setMem(app.resources.light.memoryMB);
+          setDisk(app.resources.light.diskGB);
+        }
       })
       .catch((e) => live && setLoadErr(errText(e)));
     return () => {
@@ -249,8 +261,9 @@ function InstallForm({ app, onStarted }: { app: CatalogApp; onStarted: (task: st
       gateway: gw.trim() || undefined,
       share: share && !isVm ? { id: share, path: sharePath } : undefined,
       password: usePw ? password : undefined,
-      iso: isVm ? iso || undefined : undefined,
-      isoUrl: isVm && !iso ? isoUrl.trim() || undefined : undefined,
+      iso: isVm && iso !== LATEST ? iso || undefined : undefined,
+      isoUrl: isVm ? (iso === LATEST ? opts?.latestIso?.url : !iso ? isoUrl.trim() || undefined : undefined) : undefined,
+      dataDiskGB: isVm && app.dataDiskGB ? dataDisk : undefined,
     };
     setBusy(true);
     try {
@@ -468,19 +481,34 @@ function InstallForm({ app, onStarted }: { app: CatalogApp; onStarted: (task: st
       {isVm && (
         <div className="form2">
           <label className="fld wide">
-            <span>Installer image</span>
-            <select value={iso} onChange={(e) => setIso(e.target.value)}>
-              <option value="">Download from a link</option>
+            <span>Installer</span>
+            <select value={iso} onChange={(e) => setIso(e.target.value)} aria-describedby="iso-help">
+              {opts.latestIso && <option value={LATEST}>Download the newest version for me ({opts.latestIso.version})</option>}
+              <option value="">Paste a download link myself</option>
               {opts.isos.map((i) => (
                 <option key={i.volid} value={i.volid}>
                   {i.name} on {i.node}
                 </option>
               ))}
             </select>
+            {iso === LATEST && opts.latestIso && (
+              <small id="iso-help">
+                {opts.latestIso.name}, straight from {new URL(opts.latestIso.url).host}. It downloads to your server once; that can take a few minutes.
+              </small>
+            )}
           </label>
+          {app.dataDiskGB && (
+            <label className="fld">
+              <span>Disk for your files, GB</span>
+              <input type="number" min={8} max={65536} value={dataDisk} onChange={(e) => setDataDisk(Math.max(1, Number(e.target.value) || 1))} aria-describedby="data-help" />
+              <small id="data-help">
+                {app.name} installs onto its own small disk and keeps your files on this one. Make it as big as the files you plan to store; {st ? `${st.name} has ${bytes(st.free)} free` : "you can add more later"}.
+              </small>
+            </label>
+          )}
           {!iso && (
             <label className="fld wide">
-              <span>Link to the ISO</span>
+              <span>Link to the installer</span>
               <input className="mono" value={isoUrl} onChange={(e) => setIsoUrl(e.target.value)} placeholder="https://…/installer.iso" inputMode="url" spellCheck={false} />
               {app.isoPage && (
                 <small>
@@ -507,7 +535,7 @@ function InstallForm({ app, onStarted }: { app: CatalogApp; onStarted: (task: st
               <input type="number" min={1} max={nodeInfo?.cores ?? 64} value={cores} onChange={(e) => setCores(Math.max(1, Number(e.target.value) || 1))} />
             </label>
             <label className="fld">
-              <span>Memory, MB</span>
+              <span>Memory, MB (1024 is 1 GB)</span>
               <input type="number" min={128} step={128} value={mem} onChange={(e) => setMem(Math.max(128, Number(e.target.value) || 128))} />
             </label>
             <label className="fld">

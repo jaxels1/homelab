@@ -254,6 +254,8 @@ export interface InstallOptions {
   shares: Share[];
   /** Installer images already on the host, for virtual machine apps. */
   isos: { volid: string; name: string; node: string }[];
+  /** The newest installer the dashboard can download for this app, when it knows where to look. */
+  latestIso?: { name: string; url: string; version: string };
 }
 
 export interface InstallRequest {
@@ -276,6 +278,8 @@ export interface InstallRequest {
   /** Virtual machine apps: an ISO already on the host (volid) or a link to download one. */
   iso?: string;
   isoUrl?: string;
+  /** A second disk for files, for NAS virtual machines. */
+  dataDiskGB?: number;
 }
 
 export interface ConnectionInput {

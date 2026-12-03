@@ -806,11 +806,14 @@ export class DemoLab implements Adapter {
       nextId: this.nextId(),
       oci: true,
       shares: this.shares.map((s) => ({ ...s, mounts: [...s.mounts] })),
-      isos: [
-        { volid: "local:iso/TrueNAS-SCALE.iso", name: "TrueNAS-SCALE.iso", node: "pve-home" },
-        { volid: "local:iso/openmediavault_amd64.iso", name: "openmediavault_amd64.iso", node: "pve-home" },
-        { volid: "local:iso/debian-13.1.0-amd64-netinst.iso", name: "debian-13.1.0-amd64-netinst.iso", node: "pve-attic" },
-      ],
+      isos: [{ volid: "local:iso/debian-13.1.0-amd64-netinst.iso", name: "debian-13.1.0-amd64-netinst.iso", node: "pve-attic" }],
+      // The demo never downloads anything, but shows what the real host offers.
+      latestIso:
+        appId === "truenas"
+          ? { name: "TrueNAS-SCALE-25.10.8.iso", url: "https://download.sys.truenas.net/TrueNAS-SCALE-Goldeye/25.10.8/TrueNAS-SCALE-25.10.8.iso", version: "25.10.8" }
+          : appId === "openmediavault"
+            ? { name: "openmediavault_8.3.1-amd64.iso", url: "https://downloads.sourceforge.net/project/openmediavault/iso/8.3.1/openmediavault_8.3.1-amd64.iso", version: "8.3.1" }
+            : undefined,
     };
   }
 
@@ -890,9 +893,12 @@ export class DemoLab implements Adapter {
     } else if (app.kind === "compose") {
       add(300, "Using template debian-13-standard_13.1-2_amd64.tar.zst", 0.05);
     } else {
-      add(300, `Using installer ${app.isoFile} from local:iso`, 0.1);
+      const file = req.isoUrl ? decodeURIComponent(new URL(req.isoUrl).pathname.split("/").pop() ?? "installer.iso") : (req.iso?.split("/").pop() ?? app.isoFile);
+      if (req.isoUrl) for (let i = 1; i <= 4; i++) add(600, `Downloading ${file}: ${i * 25}%`, 0.05 + 0.08 * i);
+      add(300, `Using installer ${file} from local:iso`, 0.4);
     }
     add(700, `Creating ${type === "qemu" ? "VM" : "container"} ${vmid} on ${pool.name} (${req.diskGB} GB)`, 0.56);
+    if (type === "qemu" && app.dataDiskGB && req.dataDiskGB) add(400, `Adding a ${req.dataDiskGB} GB disk for your files`, 0.58);
     add(600, `Cores ${req.cores}, memory ${req.memoryMB} MB${type === "lxc" ? ", unprivileged" : ""}`, 0.6);
     add(500, `Network: eth0 on ${req.bridge ?? "vmbr0"}, ${req.ip ? `address ${req.ip}` : "address from DHCP"}`, 0.64);
     if (share) add(400, `Mounting shared folder ${share.name} (${share.hostPath}) at ${req.share!.path}`, 0.67);

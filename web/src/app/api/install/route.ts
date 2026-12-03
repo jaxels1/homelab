@@ -28,6 +28,7 @@ export const POST = route(async (req) => {
     password: typeof b.password === "string" && b.password ? str(b.password, "Password", 128) : undefined,
     iso: b.iso ? str(b.iso, "ISO", 300) : undefined,
     isoUrl: b.isoUrl ? str(b.isoUrl, "ISO link", 1000) : undefined,
+    dataDiskGB: b.dataDiskGB != null ? int(b.dataDiskGB, "Disk for files") : undefined,
   };
   return (await getAdapter()).install(clean);
 });

@@ -23,6 +23,7 @@ import type {
   WifiNetwork,
 } from "@/lib/types";
 import * as appUpdates from "./updates";
+import { latestIso } from "./isos";
 import { CATALOG_BY_ID, PREPARE, appUrl, dockerSetup, guessApp, type CatalogApp } from "@/lib/catalog";
 import { callHelper, helperAvailable } from "./helper";
 import { parseUpid, taskTitle } from "@/lib/tasks";
@@ -764,6 +765,7 @@ export class RealAdapter implements Adapter {
       oci: versionAtLeast(version, 9, 1),
       shares: await this.shares(ov.guests),
       isos: perNode.flatMap((p) => p.isos),
+      latestIso: app.isoLatest ? ((await latestIso(app.isoLatest)) ?? undefined) : undefined,
     };
   }
 
@@ -778,6 +780,7 @@ export class RealAdapter implements Adapter {
     if (req.ip && !/^\d{1,3}(\.\d{1,3}){3}\/\d{1,2}$/.test(req.ip)) throw badRequest("Write the address with its prefix, such as 192.168.1.60/24.");
     if (app.kind === "vm-iso" && !req.iso && !req.isoUrl) throw badRequest(`Pick an installer ISO, or paste the download link from ${app.isoPage}.`);
     if (req.isoUrl && !/^https:\/\/\S+\.iso(\?\S*)?$/i.test(req.isoUrl)) throw badRequest("Paste a direct https link that ends in .iso.");
+    if (req.dataDiskGB !== undefined && (!Number.isInteger(req.dataDiskGB) || req.dataDiskGB < 1 || req.dataDiskGB > 65536)) throw badRequest("Give the disk for files at least 1 GB.");
 
     const vmid = req.vmid ?? Number(await this.client.get<string>("/cluster/nextid"));
     try {
@@ -891,11 +894,16 @@ export class RealAdapter implements Adapter {
         const store = stores.find((s) => s.storage === "local")?.storage ?? stores[0]?.storage;
         if (!store) throw badRequest(`${node} has no storage that can hold ISO images.`);
         const filename = decodeURIComponent(new URL(req.isoUrl).pathname.split("/").pop() || `${app.id}.iso`);
-        log(`Downloading ${filename} to ${store}`, 0.05);
-        const upid = await c.post<string>(`/nodes/${node}/storage/${store}/download-url`, { content: "iso", filename, url: req.isoUrl });
-        const exit = await c.waitTask(upid, sub(0.3));
-        if (exit !== "OK") throw new HttpError(502, `Downloading the installer failed: ${exit}`);
         iso = `${store}:iso/${filename}`;
+        // Proxmox refuses to download over a file that's already there, and there's no need to.
+        const have = await c.get<{ volid: string }[]>(`/nodes/${node}/storage/${store}/content`, { content: "iso" }).catch(() => []);
+        if (have.some((v) => v.volid === iso)) log(`Using ${filename}, already on ${store}`, 0.3);
+        else {
+          log(`Downloading ${filename} to ${store}. Installers are large, so this can take a few minutes.`, 0.05);
+          const upid = await c.post<string>(`/nodes/${node}/storage/${store}/download-url`, { content: "iso", filename, url: req.isoUrl });
+          const exit = await c.waitTask(upid, sub(0.3));
+          if (exit !== "OK") throw new HttpError(502, `Downloading the installer failed: ${exit}`);
+        }
       }
       log(`Creating virtual machine ${vmid} on ${req.storage}`, 0.4);
       const upid = await c.post<string>(`/nodes/${node}/qemu`, {
@@ -907,6 +915,8 @@ export class RealAdapter implements Adapter {
         ostype: "l26",
         scsihw: "virtio-scsi-single",
         scsi0: `${req.storage}:${req.diskGB},iothread=1`,
+        // NAS systems install onto the first disk and keep your files on a second one.
+        ...(app.dataDiskGB && req.dataDiskGB ? { scsi1: `${req.storage}:${req.dataDiskGB},iothread=1` } : {}),
         ide2: `${iso},media=cdrom`,
         net0: `virtio,bridge=${bridge}`,
         boot: "order=scsi0;ide2",

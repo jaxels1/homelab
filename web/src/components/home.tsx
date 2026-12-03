@@ -3,7 +3,7 @@
 import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
 import { SortableContext, arrayMove, rectSortingStrategy, sortableKeyboardCoordinates, useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { ChevronLeft, ChevronRight, GripVertical, Pencil, Plus, RotateCcw, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, GripVertical, LayoutGrid, Palette, Pencil, Plus, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
@@ -11,6 +11,7 @@ import { api, errText } from "@/client/api";
 import { useLive } from "@/client/store";
 import { duration, greeting } from "@/lib/format";
 import type { Prefs, WidgetItem, WidgetSize } from "@/lib/types";
+import { AppearanceControls } from "./appearance";
 import { Metal } from "./chrome";
 import { Sheet } from "./ui";
 import { PRESETS, WIDGETS } from "./widgets";
@@ -100,25 +101,25 @@ function Widget({ it, editing, index, count, onSize, onMove, onRemove }: { it: W
       )}
       {editing && (
         <div className="tools" role="toolbar" aria-label={`${def.name} widget`}>
-          <button className="tbtn grip" type="button" ref={setActivatorNodeRef} {...listeners} {...attributes} aria-label={`Drag to move ${def.name}. Space to pick up, arrows to move.`}>
+          <button className="tbtn grip" type="button" ref={setActivatorNodeRef} {...listeners} {...attributes} aria-label={`Drag to move ${def.name}. Space to pick up, arrows to move.`} title="Drag to move">
             <GripVertical size={14} />
           </button>
           {def.sizes.length > 1 && (
             <span className="szs">
               {def.sizes.map((s) => (
-                <button key={s} className="tbtn" type="button" aria-pressed={s === it.size} aria-label={SIZE_NAME[s]} onClick={() => onSize(s)}>
+                <button key={s} className="tbtn" type="button" aria-pressed={s === it.size} aria-label={SIZE_NAME[s]} title={SIZE_NAME[s]} onClick={() => onSize(s)}>
                   {s.toUpperCase()}
                 </button>
               ))}
             </span>
           )}
-          <button className="tbtn" type="button" disabled={index === 0} aria-label={`Move ${def.name} earlier`} onClick={() => onMove(-1)}>
+          <button className="tbtn" type="button" disabled={index === 0} aria-label={`Move ${def.name} earlier`} title="Move earlier" onClick={() => onMove(-1)}>
             <ChevronLeft size={14} />
           </button>
-          <button className="tbtn" type="button" disabled={index === count - 1} aria-label={`Move ${def.name} later`} onClick={() => onMove(1)}>
+          <button className="tbtn" type="button" disabled={index === count - 1} aria-label={`Move ${def.name} later`} title="Move later" onClick={() => onMove(1)}>
             <ChevronRight size={14} />
           </button>
-          <button className="tbtn" type="button" aria-label={`Remove ${def.name}`} onClick={onRemove}>
+          <button className="tbtn" type="button" aria-label={`Remove ${def.name}`} title="Remove from home screen" onClick={onRemove}>
             <X size={14} />
           </button>
         </div>
@@ -133,12 +134,16 @@ export function Home({ prefs }: { prefs: Prefs }) {
   const toast = useLive((s) => s.toast);
   const caps = useLive((s) => s.overview?.capabilities);
   const [layout, setLayout] = useState<WidgetItem[]>(() => (prefs.layout ?? presetLayout(prefs.preset)).filter((w) => WIDGETS[w.type]));
-  const editParam = params.get("edit") === "1";
+  // ?edit=1 opens Customize; ?edit=look or ?edit=layouts also opens that panel.
+  const editValue = params.get("edit");
+  const editParam = editValue === "1" || editValue === "look" || editValue === "layouts";
   const [editing, setEditing] = useState(editParam);
-  const [seenParam, setSeenParam] = useState(editParam);
-  if (editParam !== seenParam) {
-    setSeenParam(editParam);
+  const [panel, setPanel] = useState<"look" | "layouts" | null>(editValue === "look" || editValue === "layouts" ? editValue : null);
+  const [seenParam, setSeenParam] = useState(editValue);
+  if (editValue !== seenParam) {
+    setSeenParam(editValue);
     if (editParam) setEditing(true);
+    if (editValue === "look" || editValue === "layouts") setPanel(editValue);
   }
   const [adding, setAdding] = useState(false);
   const [, setActive] = useState<string | null>(null);
@@ -197,10 +202,13 @@ export function Home({ prefs }: { prefs: Prefs }) {
     commit(layout.filter((w) => w.id !== id));
     toast({ text: `${it ? WIDGETS[it.type].name : "Widget"} removed`, action: { label: "Undo", run: () => commit(prev) } });
   };
-  const reset = () => {
+  const [preset, setPreset] = useState(prefs.preset);
+  const applyLayout = (id: string) => {
     const prev = layout;
-    commit(presetLayout(prefs.preset));
-    toast({ text: `Back to the ${PRESETS[prefs.preset]?.name ?? "Overview"} layout`, action: { label: "Undo", run: () => commit(prev) } });
+    setPreset(id);
+    commit(presetLayout(id));
+    api("/api/prefs", { method: "PUT", body: { preset: id } }).catch(() => {});
+    toast({ text: `Switched to the ${PRESETS[id]?.name ?? "Overview"} layout`, action: { label: "Undo", run: () => commit(prev) } });
   };
 
   return (
@@ -215,9 +223,13 @@ export function Home({ prefs }: { prefs: Prefs }) {
             <Plus size={14} />
             Add widget
           </button>
-          <button className="btn ghost sm" type="button" onClick={reset}>
-            <RotateCcw size={13} />
-            Reset to default
+          <button className="btn ghost sm" type="button" onClick={() => setPanel("layouts")}>
+            <LayoutGrid size={13} />
+            Layouts
+          </button>
+          <button className="btn ghost sm" type="button" onClick={() => setPanel("look")}>
+            <Palette size={13} />
+            Colors and theme
           </button>
           <button className="btn light sm" type="button" onClick={() => setEditing(false)}>
             Done
@@ -242,7 +254,7 @@ export function Home({ prefs }: { prefs: Prefs }) {
             {layout.length === 0 && (
               <div className="empty-card w l">
                 <b>Your home screen is empty</b>
-                <span>Add widgets one by one, or reset to the starting layout.</span>
+                <span>Add widgets one by one, or pick a ready-made layout under Layouts.</span>
                 <button className="btn ghost sm" type="button" onClick={() => setAdding(true)}>
                   <Plus size={14} />
                   Add widget
@@ -252,6 +264,19 @@ export function Home({ prefs }: { prefs: Prefs }) {
           </div>
         </SortableContext>
       </DndContext>
+      <Sheet open={panel === "look"} onClose={() => setPanel(null)} title="Colors and theme" sub="Light or dark, and the color of buttons and charts. The whole dashboard changes as you pick.">
+        <AppearanceControls initial={prefs.appearance} />
+      </Sheet>
+      <Sheet open={panel === "layouts"} onClose={() => setPanel(null)} title="Layouts" sub="Start from a ready-made home screen. This replaces your widgets, and you can undo it.">
+        <div className="presets" style={{ gridTemplateColumns: "minmax(0, 1fr)" }} role="radiogroup" aria-label="Layout">
+          {Object.entries(PRESETS).map(([id, p]) => (
+            <button key={id} type="button" className="pre" role="radio" aria-checked={preset === id} onClick={() => applyLayout(id)}>
+              <b>{p.name}</b>
+              <small>{p.desc}</small>
+            </button>
+          ))}
+        </div>
+      </Sheet>
       <Sheet open={adding} onClose={() => setAdding(false)} title="Add a widget" sub="Widgets join the end of your home screen. Drag them where you want.">
         <div className="wlist" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           {avail.length === 0 && <p className="empty">Every widget is already on your home screen.</p>}

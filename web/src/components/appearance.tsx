@@ -6,8 +6,8 @@ import { api, errText } from "@/client/api";
 import { useLive } from "@/client/store";
 import { ACCENTS, BEAMS, MODES, applyAppearance, isHex, normalizeAppearance, tooDark, type Appearance } from "@/lib/theme";
 
-/** Accent color and background light. Changes show at once and save a moment later. */
-export function AppearanceCard({ initial }: { initial?: Appearance }) {
+/** Theme, accent color and background light, for the Look panel in Customize. Changes show at once and save a moment later. */
+export function AppearanceControls({ initial }: { initial?: Appearance }) {
   const toast = useLive((s) => s.toast);
   const [look, setLook] = useState(() => normalizeAppearance(initial));
   const [hex, setHex] = useState(look.accent);
@@ -48,12 +48,7 @@ export function AppearanceCard({ initial }: { initial?: Appearance }) {
   const custom = !preset;
 
   return (
-    <section className="setcard card" id="appearance" aria-labelledby="look-h">
-      <header>
-        <h2 id="look-h">Appearance</h2>
-        <p>Light or dark, and the color for buttons, selection, charts and the insight card. The whole dashboard follows as you choose.</p>
-      </header>
-
+    <div className="lookpanel">
       <div className="fld">
         <span>Theme</span>
         <div className="presets" role="radiogroup" aria-label="Theme">
@@ -131,6 +126,6 @@ export function AppearanceCard({ initial }: { initial?: Appearance }) {
           </button>
         </div>
       )}
-    </section>
+    </div>
   );
 }

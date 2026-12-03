@@ -1,17 +1,16 @@
 "use client";
 
-import { FlaskConical, Server, Wand } from "lucide-react";
+import { FlaskConical, Pencil, Server, Wand } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api, errText } from "@/client/api";
 import { useLive } from "@/client/store";
 import { BRAND } from "@/lib/brand";
-import type { Prefs, Status, UpdatesView } from "@/lib/types";
-import { AppearanceCard } from "./appearance";
+import type { Status, UpdatesView } from "@/lib/types";
 import { ConnectionForm } from "./connection";
 import { Spinner } from "./ui";
 import { ago, UpdatesSheet } from "./updates";
-import { PRESETS } from "./widgets";
 
 /** Who's signed in, when the dashboard runs on the node behind a sign-in. Shows nothing elsewhere. */
 function SignedIn() {
@@ -116,13 +115,12 @@ function UpdatesCard() {
   );
 }
 
-export function Settings({ prefs }: { prefs: Prefs }) {
+export function Settings() {
   const router = useRouter();
   const status = useLive((s) => s.status);
   const toast = useLive((s) => s.toast);
   const [pick, setPick] = useState<"demo" | "proxmox">(status?.mode ?? "demo");
   const [switching, setSwitching] = useState(false);
-  const [preset, setPreset] = useState(prefs.preset);
 
   const applied = (s: Status, msg: string) => {
     useLive.setState({ status: s, overview: null, cpuHist: [], netInHist: [], netOutHist: [], error: null, failures: 0 });
@@ -143,16 +141,6 @@ export function Settings({ prefs }: { prefs: Prefs }) {
     }
   };
 
-  const resetHome = async () => {
-    try {
-      await api("/api/prefs", { method: "PUT", body: { preset, layout: null } });
-      toast({ text: `Home screen reset to ${PRESETS[preset].name}` });
-      router.refresh();
-    } catch (e) {
-      toast({ text: errText(e), bad: true });
-    }
-  };
-
   const rerun = async () => {
     await api("/api/prefs", { method: "PUT", body: { onboarded: false } }).catch(() => {});
     router.push("/onboarding");
@@ -169,8 +157,7 @@ export function Settings({ prefs }: { prefs: Prefs }) {
       <div className="setgrid">
         <nav className="setnav" aria-label="Settings sections">
           <a href="#connection">Connection</a>
-          <a href="#home">Home screen</a>
-          <a href="#appearance">Appearance</a>
+          <a href="#home">Home screen and colors</a>
           <a href="#updates">Updates</a>
           <a href="#about">About</a>
         </nav>
@@ -221,29 +208,20 @@ export function Settings({ prefs }: { prefs: Prefs }) {
 
           <section className="setcard card" id="home" aria-labelledby="home-h">
             <header>
-              <h2 id="home-h">Home screen</h2>
-              <p>Rearrange widgets with Customize on the home screen. Resetting replaces your layout with a starting one.</p>
+              <h2 id="home-h">Home screen and colors</h2>
+              <p>Widgets, layouts, colors and light or dark mode are all in one place: Customize, on the home screen.</p>
             </header>
-            <div className="presets" role="radiogroup" aria-label="Starting layout">
-              {Object.entries(PRESETS).map(([id, p]) => (
-                <button key={id} type="button" className="pre" role="radio" aria-checked={preset === id} onClick={() => setPreset(id)}>
-                  <b>{p.name}</b>
-                  <small>{p.desc}</small>
-                </button>
-              ))}
-            </div>
             <div className="acts-row">
-              <button className="btn ghost" type="button" onClick={resetHome}>
-                Reset home screen to {PRESETS[preset].name}
-              </button>
+              <Link className="btn pri" href="/?edit=1">
+                <Pencil size={14} />
+                Customize home screen
+              </Link>
               <button className="btn ghost" type="button" onClick={rerun}>
                 <Wand size={14} />
                 Run setup again
               </button>
             </div>
           </section>
-
-          <AppearanceCard initial={prefs.appearance} />
 
           <UpdatesCard />
 

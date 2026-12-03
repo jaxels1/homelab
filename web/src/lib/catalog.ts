@@ -36,6 +36,10 @@ export interface CatalogApp {
   /** Where to get the installer for `vm-iso` apps. */
   isoPage?: string;
   isoFile?: string;
+  /** The dashboard can find and download the newest installer itself. */
+  isoLatest?: "truenas" | "omv";
+  /** NAS apps keep files on a second disk; this is its starting size in GB. */
+  dataDiskGB?: number;
   ports: AppPort[];
   /** Port the launcher opens, or none for headless servers. */
   web?: { port: number; scheme: "http" | "https"; path?: string };
@@ -176,16 +180,18 @@ export const CATALOG: CatalogApp[] = [
     name: "TrueNAS SCALE",
     tagline: "A full NAS operating system with ZFS",
     description:
-      "Runs as its own virtual machine. Best when you can pass whole disks through to it. Steroids creates the machine and boots the installer; you finish setup in the console.",
+      "Runs as its own virtual machine. The dashboard downloads the installer, makes the machine with a second disk for your files and starts it; you finish setup in the console.",
     category: "nas",
     icon: "database",
     kind: "vm-iso",
     isoPage: "https://www.truenas.com/download-truenas-scale/",
     isoFile: "TrueNAS-SCALE.iso",
+    isoLatest: "truenas",
+    dataDiskGB: 32,
     ports: [{ port: 443, protocol: "tcp", label: "Web interface" }],
     web: { port: 443, scheme: "https" },
     resources: { light: r(2, 8192, 32), standard: r(4, 16384, 32), heavy: r(6, 32768, 64) },
-    note: "TrueNAS wants at least 8 GB of memory and whole disks. On a single-disk mini PC, File Browser plus Samba is lighter.",
+    note: "TrueNAS wants 8 GB of memory. Just trying it out? 4 GB works if you set Memory under Advanced options. On a small machine, File Browser plus Samba is lighter.",
     website: "https://www.truenas.com",
   },
   {
@@ -193,12 +199,14 @@ export const CATALOG: CatalogApp[] = [
     name: "OpenMediaVault",
     tagline: "A light NAS for small machines",
     description:
-      "A Debian-based NAS with a web interface for shares, users and plugins. Runs as its own virtual machine; you finish the installer in the console.",
+      "A Debian-based NAS with a web interface for shares, users and plugins. Runs as its own virtual machine with a second disk for your files; you finish the installer in the console.",
     category: "nas",
     icon: "server",
     kind: "vm-iso",
     isoPage: "https://www.openmediavault.org/download.html",
     isoFile: "openmediavault_amd64.iso",
+    isoLatest: "omv",
+    dataDiskGB: 32,
     ports: [{ port: 80, protocol: "tcp", label: "Web interface" }],
     web: { port: 80, scheme: "http" },
     resources: { light: r(1, 2048, 16), standard: r(2, 4096, 16), heavy: r(4, 8192, 32) },
