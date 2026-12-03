@@ -59,6 +59,7 @@ describe("CasaOS store apps", () => {
   it("skips apps that don't run on a PC-style CPU, and files that aren't compose", () => {
     expect(fromCompose("ArmOnly", COMPOSE.replace("[amd64, arm64]", "[arm64]"))).toBeNull();
     expect(fromCompose("Broken", "services: [")).toBeNull();
+    expect(fromCompose("Gateway-go", COMPOSE)).toBeNull();
     expect(fromCompose("Empty", "x-casaos: {}")).toBeNull();
   });
 

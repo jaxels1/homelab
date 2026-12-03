@@ -116,7 +116,11 @@ export function tagline(key: string, raw: string, description: string | undefine
  * One store app as a catalog entry, or null when it can't run here (not for PC-style CPUs, or no services).
  * Exported for tests.
  */
+/** Store apps that only work alongside CasaOS or ZimaOS itself, so they'd do nothing here. */
+const CASAOS_ONLY = new Set(["Gateway-go"]);
+
 export function fromCompose(key: string, text: string): CatalogApp | null {
+  if (CASAOS_ONLY.has(key)) return null;
   let doc: Record<string, unknown>;
   try {
     doc = parse(text, { maxAliasCount: 50 }) as Record<string, unknown>;
