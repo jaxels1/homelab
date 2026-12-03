@@ -522,7 +522,7 @@ function BackupsW() {
         ))}
       </div>
       <div className="sub" style={{ marginTop: 12 }}>
-        {ok} ok, {bad} failed, {none} without a backup
+        {ok} {ok === 1 ? "night" : "nights"} backed up, {bad} failed{none ? `, ${none} with none` : ""}
       </div>
       {vz.length === 0 && <div className="sub">No backup jobs found. Set one up under Datacenter, Backup in Proxmox.</div>}
     </>
